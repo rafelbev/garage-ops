@@ -1,0 +1,17 @@
+---
+# Persistent volume for pgadmin state (server registrations, saved
+# connections). k3s source was 10 Gi on local-path — a local NVMe disk.
+# truenas-iscsi (RWO) is the repo default for single-replica RWO apps and
+# gives proper storage capacity semantics on Talos.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pgadmin-data
+  namespace: pgadmin
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: truenas-iscsi
+  resources:
+    requests:
+      storage: 10Gi

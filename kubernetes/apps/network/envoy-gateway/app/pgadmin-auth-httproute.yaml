@@ -1,0 +1,28 @@
+---
+# pgAdmin auth for the external gateway (authelia ext-authz).
+# The HTTPRoute references the pgadmin Service in the pgadmin namespace
+# (cross-namespace backend — allowed via pgadmin-auth-ref ReferenceGrant).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pgadmin-auth
+  namespace: network
+spec:
+  hostnames:
+    - pgadmin.garage.neo-tix.com
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: envoy-external
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: pgadmin
+          namespace: pgadmin
+          port: 80
+          weight: 1
+      matches:
+        - path:
+            type: PathPrefix
+            value: /

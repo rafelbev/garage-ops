@@ -19,6 +19,8 @@ resources:
   - ./openterminal-securitypolicy.yaml
   - ./plantuml-auth-httproute.yaml
   - ./plantuml-securitypolicy.yaml
+  - ./pgadmin-auth-httproute.yaml
+  - ./pgadmin-securitypolicy.yaml
   - ./searxng-auth-httproute.yaml
   - ./searxng-securitypolicy.yaml
   - ./readarr-auth-httproute.yaml
