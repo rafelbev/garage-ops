@@ -1,0 +1,16 @@
+---
+# Dynamic PVC for camofox state (browser profile, session data).
+# k3s source was 5Gi on truenas-nfs-dynamic (RWO); truenas-iscsi is the repo
+# default for RWO single-writer volumes and gives better IOPS.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: camofox-data
+  namespace: camofox
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: truenas-iscsi
+  resources:
+    requests:
+      storage: 5Gi

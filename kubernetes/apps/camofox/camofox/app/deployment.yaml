@@ -1,0 +1,81 @@
+---
+# Camofox Browser — browser-automation service for the agents
+# (headless Chromium with a health endpoint; the k3s deployment was a
+# single container named camofox-browser, image ghcr.io/jo-inc/camofox-browser
+# pinned to :1.8.0 — same version as the source).
+#
+# Differences from the source pod spec (deliberate):
+# - Recreate strategy + RWO iSCSI volume (repo convention for single-replica
+#   RWO apps; a rolling update deadlocks because the new pod cannot attach
+#   the volume until the old pod is deleted).
+# - Explicit resource requests/limits (the source had none).
+# - Image pinned to the exact tag running on k3s (the source used :latest).
+# - No node pinning (the source pinned to coreos-vm3, a k3s node).
+# - Env comes from the camofox-config ConfigMap + camofox-secrets secret,
+#   the same as the source.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: camofox
+  namespace: camofox
+  labels:
+    app: camofox
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: camofox
+  template:
+    metadata:
+      labels:
+        app: camofox
+    spec:
+      restartPolicy: Always
+      containers:
+        - name: camofox
+          image: ghcr.io/jo-inc/camofox-browser:1.8.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9377
+              name: http
+          envFrom:
+            - configMapRef:
+                name: camofox-config
+            - secretRef:
+                name: camofox-secrets
+          volumeMounts:
+            - name: camofox-data
+              mountPath: /home/node/.camofox
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 1
+      volumes:
+        - name: camofox-data
+          persistentVolumeClaim:
+            claimName: camofox-data
