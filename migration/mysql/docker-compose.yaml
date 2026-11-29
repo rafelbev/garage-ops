@@ -23,12 +23,9 @@ services:
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - /mnt/.ix-apps/app_mounts/dockge/stacks/mysql/mysql-data:/var/lib/mysql:rw
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "2", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 5
-
-volumes:
-  mysql-data:
