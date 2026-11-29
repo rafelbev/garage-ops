@@ -18,7 +18,6 @@ entrypoint:
 | --------------------- | -------- | --------------------------------------------------------- | --------------------------------------------- |
 | `api`                 | 1        | HTTP API (scrape/crawl/map/search), port 3002             | `ghcr.io/firecrawl/firecrawl:2.11.162`        |
 | `worker`              | 1        | Legacy queue worker, port 3005                            | `ghcr.io/firecrawl/firecrawl:2.11.162`        |
-| `extract-worker`      | 1        | Consumes the RabbitMQ extract + webhook queues, port 3004 | `ghcr.io/firecrawl/firecrawl:2.11.162`        |
 | `nuq-worker`          | 1        | NUQ job-queue workers (consume scrape/crawl jobs)         | `ghcr.io/firecrawl/firecrawl:2.11.162`        |
 | `nuq-prefetch-worker` | 1        | Claims queued jobs from Postgres, republishes to RabbitMQ | `ghcr.io/firecrawl/firecrawl:2.11.162`        |
 | `playwright-service`  | 1        | Headless Chromium for JS-heavy pages, port 3000           | `ghcr.io/firecrawl/playwright-service:latest` |
@@ -37,7 +36,7 @@ entrypoint:
   `nuq-worker` then consumes them from RabbitMQ (and — with
   `NUQ_RABBITMQ_URL` set — no longer polls Postgres directly). The legacy
   `/v2/extract` and webhook queues also use RabbitMQ.
-- The five `firecrawl` node deployments all run the same image; only the
+- The four `firecrawl` node deployments all run the same image; only the
   `args` (entrypoint) and `FLY_PROCESS_GROUP` differ.
 
 ### Database decision (deviation from the no-in-cluster-databases rule)
@@ -140,12 +139,23 @@ From inside the cluster, agents can call the service directly:
   The key is a dedicated per-service LiteLLM key (not the proxy master
   key). If LiteLLM is unavailable, LLM-backed formats fail (scrape/search
   still work).
-- **`/v2/extract` is async and needs the `extract-worker` pod.** The
-  endpoint only enqueues the job onto RabbitMQ and returns a job `id`
-  (poll `GET /v2/extract/:jobId`); the actual scrape + LLM extraction runs
-  in the `extract-worker` deployment. Without that pod, jobs sit in the
-  queue forever at `status: "processing"`. The endpoint is deprecated
-  upstream — `/v2/scrape` with a `json` format does the same thing inline.
+- **The `extract-worker` deployment was removed in `2.11.872`.** The
+  `dist/src/services/extract-worker.js` entrypoint no longer exists in the
+  image (the role registry only has `api`, `queue-worker`, the `nuq-*`
+  roles and `harness`), so the deployment crash-looped with
+  `MODULE_NOT_FOUND`. `/v2/extract` (LLM-backed, off by default since no
+  `OPENAI_API_KEY` is set) is deprecated upstream — use `/v2/scrape` with
+  `formats: ["json"]` for structured extraction.
+- **Health endpoints moved in `2.11.872`.** The API serves liveness and
+  readiness at `/health/liveness` and `/health/readiness` (the old
+  `/v0/health/...` paths 404). Probes must use the new paths or the pods
+  crash-loop.
+- **The worker's `/liveness` checks app connectivity.** Since `2.11.872`
+  the worker liveness endpoint probes `FIRECRAWL_APP_HOST` (defaults to
+  `firecrawl-app-service`) and returns 500 until the check passes, so the
+  worker deployment must set `FIRECRAWL_APP_HOST` to the in-cluster
+  Service name (`api`) or it crash-loops.
+
 - **The `nuq-prefetch-worker` pod is required when `NUQ_RABBITMQ_URL` is
   set.** The extract path enqueues a scrape job onto the NUQ queue
   (Postgres). With RabbitMQ enabled, `nuq-worker` reads jobs only from
