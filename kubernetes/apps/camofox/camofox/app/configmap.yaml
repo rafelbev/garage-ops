@@ -1,0 +1,17 @@
+---
+# Non-secret runtime configuration, mirroring the k3s configmap
+# `camofox-config` (camofox namespace). CAMOFOX_API_KEY lives in the
+# sops-encrypted secret below.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: camofox-config
+  namespace: camofox
+data:
+  BROWSER_IDLE_TIMEOUT_MS: "300000"
+  CAMOFOX_CRASH_REPORT_ENABLED: "false"
+  CAMOFOX_PORT: "9377"
+  HANDLER_TIMEOUT_MS: "30000"
+  MAX_SESSIONS: "50"
+  MAX_TABS_PER_SESSION: "10"
+  SESSION_TIMEOUT_MS: "1800000"
