@@ -1,0 +1,26 @@
+---
+# Offline inputs for `flate` (CI: .github/workflows/flate.yaml).
+#
+# flate renders Flux objects offline and treats SOPS-encrypted keys as
+# missing (it does not decrypt them), so every `${SECRET_*}` reference
+# resolves to an empty value. Most apps tolerate an empty value, but the
+# k8s-gateway chart's Corefile template has a `required "Delegated domain
+# ('domain') is mandatory"` guard on `.Values.domain`, so an empty
+# SECRET_DOMAIN makes `helm template` fail and flate reports the
+# HelmRelease as errored.
+#
+# The `cluster-secrets` Secret is supplied in the `network` namespace
+# (where k8s-gateway lives and where its Kustomization's
+# postBuild.substituteFrom resolves the reference) with dummy values that
+# are valid domains/zones so no rendered manifest breaks. These are
+# placeholders for offline rendering only — the real values come from the
+# SOPS-encrypted `kubernetes/components/sops/cluster-secrets.sops.yaml`
+# in the cluster.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-secrets
+  namespace: network
+stringData:
+  SECRET_DOMAIN: dummy.neo-tix.com
+  SECRET_ZONE: dummy-tix.com
