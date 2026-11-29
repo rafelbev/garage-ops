@@ -1,0 +1,34 @@
+# Reusable MySQL/MariaDB stack for TrueNAS.
+#
+# Mirrors migration/database-consolidation (the shared postgres stack): a
+# standalone database that multiple apps connect to by external host:port.
+# It is deployed on its own; apps (phpIPAM today, others later) point at it
+# from their own compose stacks via an external DB host — nothing database
+# specific lives in the app stacks.
+#
+# It pre-creates one database + app user (defaults: phpipam / app) for
+# convenience, matching the postgres stack's POSTGRES_DB/POSTGRES_USER
+# pattern. Additional databases/users can be created with root access.
+
+services:
+  mysql:
+    image: mariadb:10.11
+    container_name: mysql
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-phpipam}
+      MARIADB_USER: ${MYSQL_USER:-app}
+      MARIADB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "2", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql-data:
