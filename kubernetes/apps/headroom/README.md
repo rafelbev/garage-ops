@@ -40,6 +40,16 @@ base URL to `http://headroom.headroom.svc.cluster.local:8787/v1` with the
 `HEADROOM_PROXY_TOKEN` as the API key. That wiring is managed outside this
 manifest.
 
+**Upstream credentials are headroom's, not litellm's.** Verified on the
+live cluster: headroom consumes the client token and authenticates to the
+upstream with its own provider key, so the deployment needs the upstream
+API key as an env var (e.g. `ANTHROPIC_API_KEY` — the default backend is
+`anthropic`, upstream `https://api.anthropic.com`, per `/health`). With
+only the client token set, headroom forwards the request to the upstream
+without credentials and the upstream returns 401. Any client token that is
+not the proxy token is passed straight through to the upstream, which
+rejects it, so the proxy token is the only key that works end-to-end.
+
 ## Verification
 
 ```bash
