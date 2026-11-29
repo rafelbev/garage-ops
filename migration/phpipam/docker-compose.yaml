@@ -1,0 +1,53 @@
+# phpIPAM — web + cron, connecting to an EXTERNAL database.
+#
+# Migrated off k3s (namespace `phpipam`, helm release `phpipam-1663512671`,
+# chart `phpipam-1.0.1`). The database is a separate, reusable stack
+# (../mysql), deployed independently on TrueNAS. This stack refers to it by
+# external host:port (DB_HOST), the same way the database-consolidation apps
+# refer to K3S_HOST. No DB container lives here — nothing in this stack is
+# database-specific, so it is portable and reusable.
+#
+# The web and cron containers are the exact images k3s ran
+# (phpipam/phpipam-www / phpipam/phpipam-cron :1.5x), so behaviour is
+# unchanged.
+
+services:
+  web:
+    image: phpipam/phpipam-www:1.5x
+    container_name: phpipam-web
+    restart: unless-stopped
+    ports:
+      # Map to a non-default host port to avoid clobbering TrueNAS's own
+      # 80/443 UI. Change PHPIPAM_HTTP_PORT in .env if 18080 is taken.
+      - "${PHPIPAM_HTTP_PORT:-18080}:80"
+    environment:
+      TZ: Europe/Malta
+      IPAM_DATABASE_HOST: ${DB_HOST:?Set DB_HOST in .env (external DB host)}
+      IPAM_DATABASE_PORT: "${DB_PORT:-3306}"
+      IPAM_DATABASE_USER: ${DB_USER:-app}
+      IPAM_DATABASE_PASS: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      IPAM_DATABASE_NAME: ${DB_NAME:-phpipam}
+    networks:
+      - phpipam
+
+  cron:
+    image: phpipam/phpipam-cron:1.5x
+    container_name: phpipam-cron
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_started
+    environment:
+      TZ: Europe/Malta
+      SCAN_INTERVAL: 1h
+      IPAM_DATABASE_HOST: ${DB_HOST:?Set DB_HOST in .env (external DB host)}
+      IPAM_DATABASE_PORT: "${DB_PORT:-3306}"
+      IPAM_DATABASE_USER: ${DB_USER:-app}
+      IPAM_DATABASE_PASS: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      IPAM_DATABASE_NAME: ${DB_NAME:-phpipam}
+    networks:
+      - phpipam
+
+networks:
+  phpipam:
+    driver: bridge

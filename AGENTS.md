@@ -1079,6 +1079,47 @@ the private GHCR image pull. Wired up in PR #489 (2026-11); the second-gallery
 - Docs live in `kubernetes/apps/local-ai/README.md` ("Backend gallery
   (beellama)" section).
 
+### Key Learnings from the phpIPAM Migration
+
+phpIPAM (k3s `phpipam` namespace, helm release `phpipam-1663512671`, chart
+`phpipam-1.0.1`) was migrated to **TrueNAS docker-compose** in 2026-11, as two
+independent stacks (PR #665): a **reusable MySQL stack** (`migration/mysql/`)
+and the **phpIPAM app stack** (`migration/phpipam/`) — the same split as the
+postgres stack in database-consolidation. The app stack refers to the DB by
+**external host:port** (`DB_HOST`), like consolidation apps use `K3S_HOST`.
+
+**Why a fresh install (no data carried over):** the k3s phpIPAM was already
+broken. Its external DB (`mysql.intranet.neo-tix.com`) is **split-DNS and
+dead** — k3s DNS maps the name to a down host, workstation DNS to a firewalled
+host — and the k3s web container was stuck on its install page
+(`getaddrinfo failed: Name does not resolve`). No data was recoverable, so the
+TrueNAS stack starts empty and you complete phpIPAM's one-time install wizard
+in a browser after deploying.
+
+**Pitfalls:**
+
+- **`mariadb:10.11` `healthcheck.sh` parse bug:** `--connect 2` fails with
+  `Unknown healthcheck option 2` even on a healthy DB, because in this version
+  `--connect` / `--innodb_initialized` are **value-less test flags**. Write
+  `["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]` (no value),
+  and add `start_period` so first-boot InnoDB initialization isn't counted
+  against `retries`. Verified: the container reaches `healthy`.
+- **Deploy the MySQL stack before phpIPAM.** The app stack has no `depends_on`
+  for the (external) DB, so if the DB isn't up when phpIPAM starts, the web UI
+  serves the install page / errors until it's reachable.
+- **`DB_PASSWORD` must be stable after first install** — the install wizard
+  records the DB credentials into the database; changing `.env` afterwards
+  breaks the connection.
+- **`DB_HOST` is an external address by design** (how the stack stays
+  independent and the DB stays reusable). Don't "fix" it to a compose service
+  name — there is no DB in the app stack.
+- **The data dir is a bind mount, not a docker volume** (per preference):
+  `/mnt/.ix-apps/app_mounts/dockge/stacks/mysql/mysql-data` on TrueNAS.
+- **`phpipam-cron` is the background scanner**, not a required component: it
+  runs `discoveryCheck.php` / `pingCheck.php` / `resolveIPaddresses.php` on
+  `SCAN_INTERVAL` to keep IP status, discovered addresses, and DNS fresh. The
+  web UI works without it (you'd just trigger scans manually).
+
 ## Use Case 6: Self-Hosted GitHub Runners (ARC Scale Sets)
 
 Self-hosted GitHub Actions runners for all repos are deployed via the

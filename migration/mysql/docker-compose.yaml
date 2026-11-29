@@ -1,0 +1,37 @@
+# Reusable MySQL/MariaDB stack for TrueNAS.
+#
+# Mirrors migration/database-consolidation (the shared postgres stack): a
+# standalone database that multiple apps connect to by external host:port.
+# It is deployed on its own; apps (phpIPAM today, others later) point at it
+# from their own compose stacks via an external DB host — nothing database
+# specific lives in the app stacks.
+#
+# It pre-creates one database + app user (defaults: phpipam / app) for
+# convenience, matching the postgres stack's POSTGRES_DB/POSTGRES_USER
+# pattern. Additional databases/users can be created with root access.
+
+services:
+  mysql:
+    image: mariadb:10.11
+    container_name: mysql
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-phpipam}
+      MARIADB_USER: ${MYSQL_USER:-app}
+      MARIADB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - /mnt/.ix-apps/app_mounts/dockge/stacks/mysql/mysql-data:/var/lib/mysql:rw
+    healthcheck:
+      # healthcheck.sh in mariadb:10.11 treats --connect / --innodb_initialized
+      # as test flags with no value (writing "--connect 2" parses as --connect
+      # plus a stray "2" and errors: "Unknown healthcheck option 2"). They
+      # connect over the local socket, so no password/defaults file is needed.
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # Give first-boot InnoDB initialization time before counting failures.
+      start_period: 15s
