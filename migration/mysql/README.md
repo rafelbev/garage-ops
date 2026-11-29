@@ -12,9 +12,9 @@ so future apps can add their own databases/users without touching this stack.
 
 One container:
 
-| service | image           | role                                             |
-| ------- | --------------- | ------------------------------------------------ |
-| `mysql` | `mariadb:10.11` | MariaDB — persistent volume, published on `3306` |
+| service | image           | role                                                 |
+| ------- | --------------- | ---------------------------------------------------- |
+| `mysql` | `mariadb:10.11` | MariaDB — bind-mounted data dir, published on `3306` |
 
 On first start it pre-creates:
 
@@ -32,7 +32,7 @@ On first start it pre-creates:
 |   |   mysql (mariadb:10.11)                                              |
 |   |     port 3306  <---- host 3306 (published; reachable by apps)        |
 |   |     db: phpipam   user: app                                           |
-|   |     volume: mysql-data                                                |
+|   |     data: mysql-data (bind mount)                                     |
 |   +------------------------------------------------------------------------+
 |                                                                            |
 +----------------------------------------------------------------------------+
@@ -93,7 +93,7 @@ docker exec -it mysql mysql -u root -p"$MARIADB_ROOT_PASSWORD" \
 # On TrueNAS:
 docker compose logs mysql
 docker compose restart mysql
-docker compose down                # stop (volume data preserved)
+docker compose down                # stop (data preserved)
 docker compose up -d               # start again
 
 # Backup (the only state that matters):
@@ -102,8 +102,8 @@ docker exec mysql sh -c 'mysqldump -u app -p"$MYSQL_PASSWORD" phpipam' > phpipam
 docker exec mysql sh -c 'mysqldump -u root -p"$MARIADB_ROOT_PASSWORD" --all-databases'
 ```
 
-The persistent volume `mysql-data` holds all data. Back it up with `mysqldump`
-— a raw volume copy of a running MariaDB is not a safe backup.
+The bind-mounted data dir holds all data. Back it up with `mysqldump`
+— a raw copy of a running MariaDB's data dir is not a safe backup.
 
 ## Pitfalls
 

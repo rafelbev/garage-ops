@@ -12,10 +12,10 @@ database as a **separate, reusable stack**
 
 Two independent docker-compose stacks on TrueNAS:
 
-| stack        | folder                  | contents                                              |
-| ------------ | ----------------------- | ----------------------------------------------------- |
-| **MySQL DB** | [`../mysql`](../mysql/) | `mariadb:10.11` — persistent, published on `3306`     |
-| **phpIPAM**  | this folder             | `web` + `cron` (the same images k3s ran), external DB |
+| stack        | folder                  | contents                                                     |
+| ------------ | ----------------------- | ------------------------------------------------------------ |
+| **MySQL DB** | [`../mysql`](../mysql/) | `mariadb:10.11` — bind-mounted data dir, published on `3306` |
+| **phpIPAM**  | this folder             | `web` + `cron` (the same images k3s ran), external DB        |
 
 The web and cron containers are the _exact_ images the k3s deployment ran
 (`phpipam/phpipam-www:1.5x`, `phpipam/phpipam-cron:1.5x`), so behaviour is
@@ -53,7 +53,7 @@ the env vars). If the old DB is ever recovered with data, use
 |   +--------------- mysql (docker compose, ../mysql) ---------------+          |
 |   |   mysql (mariadb:10.11)                                          |          |
 |   |     port 3306  <---- host 3306  (published; apps connect here)   |          |
-|   |     db: phpipam   user: app   volume: mysql-data                  |          |
+|   |     db: phpipam   user: app   data: mysql-data (bind mount)    |          |
 |   +-------------------------------------------------------------------+          |
 |                          ^                                                     |
 |                          |  IPAM_DATABASE_HOST=172.20.17.150:3306              |
@@ -149,22 +149,22 @@ unreachable, it exits early and the fresh install stands.
 docker compose logs web      # phpIPAM web UI logs
 docker compose logs cron     # phpIPAM scanner logs (hourly)
 docker compose restart web   # restart the web UI
-docker compose down          # stop the stack (volume data is preserved)
+docker compose down          # stop the stack (data is preserved)
 docker compose up -d         # start again
 
 # Backup the database (in the mysql stack — the only state that matters):
 docker exec mysql sh -c 'mysqldump -u app -p"$MYSQL_PASSWORD" phpipam' > phpipam.sql
 ```
 
-The persistent volume `mysql-data` (in the MySQL stack) holds all state. Back it
-up with `mysqldump` — a raw volume copy of a running MariaDB is not a usable
+The bind-mounted data dir (in the MySQL stack) holds all state. Back it
+up with `mysqldump` — a raw copy of a running MariaDB's data dir is not a usable
 backup.
 
 ## Rollback
 
 To go back to the k3s deployment:
 
-1. On TrueNAS: `docker compose down` in both stacks (leave the MySQL volume if
+1. On TrueNAS: `docker compose down` in both stacks (leave the MySQL data dir if
    you may want the data).
 2. The k3s helm release `phpipam-1663512671` was never deleted — it is still
    present in the `phpipam` namespace. Note, however, that it is currently
