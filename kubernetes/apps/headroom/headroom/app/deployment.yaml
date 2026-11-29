@@ -55,6 +55,12 @@ spec:
             # mirrors the compose file and is a no-op once the token is set.
             - name: HEADROOM_ALLOW_UNAUTHENTICATED_BIND
               value: "1"
+            # Without HEADROOM_COMPRESS_ALLOW_REMOTE=1 a remote caller gets 404, not 403
+            # so a misconfigured guardrail looks exactly like a wrong URL.
+            # If you also set HEADROOM_PROXY_TOKEN, send it as X-Headroom-Proxy-Token or you get 401.
+            # Further info available here: https://docs.headroomlabs.ai/docs/litellm
+            - name: HEADROOM_COMPRESS_ALLOW_REMOTE
+              value: "1"
             - name: HEADROOM_PROXY_TOKEN
               valueFrom:
                 secretKeyRef:
