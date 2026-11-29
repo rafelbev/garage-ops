@@ -1,0 +1,97 @@
+---
+# headroom proxy, deployed from the official Docker image
+# (ghcr.io/headroomlabs-ai/headroom) as described by the Docker-native install
+# docs (https://docs.headroomlabs.ai/docs/docker-install). The compose file's
+# `proxy` service is the reference: entrypoint `headroom proxy`, port 8787,
+# token-gated bind, and the /tmp/headroom-home/.headroom state root.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headroom
+  labels:
+    app: headroom
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: headroom
+  template:
+    metadata:
+      labels:
+        app: headroom
+    spec:
+      restartPolicy: Always
+      containers:
+        - name: headroom
+          image: ghcr.io/headroomlabs-ai/headroom:0.45.0
+          imagePullPolicy: IfNotPresent
+          workingDir: /workspace
+          command:
+            - headroom
+            - proxy
+          args:
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8787"
+          ports:
+            - containerPort: 8787
+              name: http
+          env:
+            - name: TZ
+              value: "Europe/Malta"
+            - name: HOME
+              value: /tmp/headroom-home
+            - name: HF_HOME
+              value: /tmp/headroom-home/.headroom/cache/huggingface
+            - name: XDG_CACHE_HOME
+              value: /tmp/headroom-home/.headroom/cache
+            # Canonical Headroom state root (compose sets the same values).
+            - name: HEADROOM_WORKSPACE_DIR
+              value: /tmp/headroom-home/.headroom
+            - name: HEADROOM_CONFIG_DIR
+              value: /tmp/headroom-home/.headroom/config
+            # The proxy binds 0.0.0.0 inside the pod; the acknowledgement
+            # mirrors the compose file and is a no-op once the token is set.
+            - name: HEADROOM_ALLOW_UNAUTHENTICATED_BIND
+              value: "1"
+            - name: HEADROOM_PROXY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: headroom
+                  key: HEADROOM_PROXY_TOKEN
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 1Gi
+              cpu: "1"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: headroom-home
+              mountPath: /tmp/headroom-home/.headroom
+            - name: workspace
+              mountPath: /workspace
+      volumes:
+        - name: headroom-home
+          persistentVolumeClaim:
+            claimName: headroom-home
+        - name: workspace
+          emptyDir: {}

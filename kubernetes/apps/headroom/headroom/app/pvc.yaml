@@ -1,0 +1,15 @@
+---
+# State root for the headroom proxy (the compose file bind-mounts the host's
+# ~/.headroom here; the iSCSI PVC is the cluster equivalent).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: headroom-home
+  namespace: headroom
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: truenas-iscsi
+  resources:
+    requests:
+      storage: 1Gi
