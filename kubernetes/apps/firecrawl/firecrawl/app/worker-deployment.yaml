@@ -28,6 +28,8 @@ spec:
           env:
             - name: FLY_PROCESS_GROUP
               value: "worker"
+            - name: FIRECRAWL_APP_HOST
+              value: "api"
             - name: PORT
               value: "3005"
           envFrom:
