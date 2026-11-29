@@ -1,0 +1,24 @@
+---
+# Flux Kustomization for pgadmin (Talos)
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: pgadmin
+spec:
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: pgadmin
+      namespace: pgadmin
+  interval: 1h
+  path: ./kubernetes/apps/pgadmin/pgadmin/app
+  postBuild:
+    substituteFrom:
+      - name: cluster-secrets
+        kind: Secret
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: pgadmin

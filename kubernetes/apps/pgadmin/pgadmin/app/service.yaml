@@ -1,0 +1,20 @@
+---
+# Internal ClusterIP service. External access goes through the envoy-external
+# gateway + HTTPRoute (see kubernetes/apps/network/envoy-gateway/app/pgadmin-auth-httproute.yaml)
+# — same pattern as the other human web apps (plantuml, lidarr, …).
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgadmin
+  namespace: pgadmin
+  labels:
+    app: pgadmin
+spec:
+  type: ClusterIP
+  selector:
+    app: pgadmin
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

@@ -1,0 +1,93 @@
+---
+# pgAdmin 8.10 — web admin UI for the PostgreSQL databases (k3s postgresql
+# namespace keeps serving the databases; this app just moves the admin UI to
+# Talos).
+#
+# Differences from the k3s source pod (deliberately):
+# - Recreate strategy + RWO iSCSI volume (repo convention for a single-replica
+#   RWO app: a rolling update deadlocks because the new pod cannot attach the
+#   volume until the old pod is deleted).
+# - Explicit resource requests/limits (the source had none).
+# - No node selector (the source pinned to an amd64 node; Talos handles
+#   arch-aware placement).
+# - No helm-set env overrides — everything lives in env vars / secrets below.
+# - Security context from the source retained (runAsUser/Group 5050, fsGroup
+#   5050) so the data volume is owned the same way.
+# - No `automountServiceAccountToken`: none needed (pgadmin doesn't call the API).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgadmin
+  namespace: pgadmin
+  labels:
+    app: pgadmin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pgadmin
+  template:
+    metadata:
+      labels:
+        app: pgadmin
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Always
+      securityContext:
+        fsGroup: 5050
+        runAsGroup: 5050
+        runAsUser: 5050
+      containers:
+        - name: pgadmin4
+          image: docker.io/dpage/pgadmin4:8.10
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+              protocol: TCP
+          env:
+            - name: PGADMIN_DEFAULT_EMAIL
+              value: raphael@neo-tix.com
+            - name: PGADMIN_DEFAULT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pgadmin-secrets
+                  key: password
+            - name: PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION
+              value: "False"
+          livenessProbe:
+            httpGet:
+              path: /misc/ping
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /misc/ping
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: pgadmin-data
+              mountPath: /var/lib/pgadmin
+      volumes:
+        - name: pgadmin-data
+          persistentVolumeClaim:
+            claimName: pgadmin-data

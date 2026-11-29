@@ -1256,6 +1256,17 @@ audited.
 - The **zizmor CI** job uses `runs-on: ubuntu-latest` (the `zizmor-action`
   release in use is incompatible with `ubuntu-slim`) and sets
   `advanced-security: false` (private repo, no GitHub Advanced Security).
+- **Flate treats SOPS-encrypted keys as missing** (it renders offline and
+  does not decrypt), so every `${SECRET_*}` reference resolves to an empty
+  value. Most apps tolerate an empty value, but a Helm chart whose template
+  guards a SOPS-backed value with `required "… is mandatory"` (e.g. the
+  k8s-gateway Corefile's `required "Delegated domain ('domain') is
+  mandatory"` on `.Values.domain`) makes `helm template` fail and flate
+  reports that HelmRelease as errored. Provide dummy values via
+  `--supply ./offline-inputs.yaml` (a reference-only `cluster-secrets`
+  Secret in the app's namespace with valid dummy values) — see
+  `offline-inputs.yaml` at the repo root. Add a supply entry in the
+  matching namespace whenever a new chart `required`-guards a SOPS value.
 
 ## Testing and Previewing Changes
 
