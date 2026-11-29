@@ -1,0 +1,87 @@
+# phpIPAM — self-contained docker-compose deployment for TrueNAS
+#
+# Migrated off k3s (namespace `phpipam`, helm release `phpipam-1663512671`,
+# chart `phpipam-1.0.1`). The k3s stack ran two containers (web + cron) that
+# both pointed at an *external* database at `mysql.intranet.neo-tix.com`.
+# That external DB is split-DNS and effectively dead (the k3s DNS maps the
+# name to 172.20.0.26 — a down host — and the k3s app is stuck on its install
+# page with `getaddrinfo` failures), so this deployment makes phpIPAM
+# self-contained: its own MariaDB in the compose network, no external
+# dependency. Matches the architecture direction of the database
+# consolidation (databases move to TrueNAS).
+#
+# Images are the same ones k3s ran (phpipam/phpipam-www / phpipam/phpipam-cron
+# :1.5x), so behaviour is unchanged; only the database becomes local.
+#
+# See README.md for the full runbook, the data situation, and verification.
+
+services:
+  db:
+    image: mariadb:10.11
+    container_name: phpipam-db
+    restart: unless-stopped
+    environment:
+      # MARIADB_DATABASE creates the `phpipam` database; MARIADB_USER/
+      # MARIADB_PASSWORD create the `phpipam` app user with ALL privileges
+      # (sufficient for the phpIPAM install wizard to create its schema).
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: phpipam
+      MARIADB_USER: phpipam
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?Set MARIADB_PASSWORD in .env}
+    volumes:
+      - phpipam-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "2", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - phpipam
+    # No host ports: the DB is reachable only from within this compose
+    # network. Nothing else on TrueNAS can reach it.
+
+  web:
+    image: phpipam/phpipam-www:1.5x
+    container_name: phpipam-web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Map to a non-default host port to avoid clobbering TrueNAS's own
+      # 80/443 UI. Change PHPIPAM_HTTP_PORT in .env if 18080 is taken.
+      - "${PHPIPAM_HTTP_PORT:-18080}:80"
+    environment:
+      TZ: Europe/Malta
+      IPAM_DATABASE_HOST: db
+      IPAM_DATABASE_PORT: "3306"
+      IPAM_DATABASE_USER: phpipam
+      IPAM_DATABASE_PASS: ${MARIADB_PASSWORD:?Set MARIADB_PASSWORD in .env}
+      IPAM_DATABASE_NAME: phpipam
+    networks:
+      - phpipam
+
+  cron:
+    image: phpipam/phpipam-cron:1.5x
+    container_name: phpipam-cron
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_started
+    environment:
+      TZ: Europe/Malta
+      SCAN_INTERVAL: 1h
+      IPAM_DATABASE_HOST: db
+      IPAM_DATABASE_PORT: "3306"
+      IPAM_DATABASE_USER: phpipam
+      IPAM_DATABASE_PASS: ${MARIADB_PASSWORD:?Set MARIADB_PASSWORD in .env}
+      IPAM_DATABASE_NAME: phpipam
+    networks:
+      - phpipam
+
+volumes:
+  phpipam-db-data:
+
+networks:
+  phpipam:
+    driver: bridge
