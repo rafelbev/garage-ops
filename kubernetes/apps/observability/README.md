@@ -52,6 +52,24 @@ Other common receivers: `email_configs`, `opsgem_configs`,
 `pagerduty_configs`, `wechat_configs`, etc. See the
 [Alertmanager docs](https://prometheus.io/docs/alerting/latest/configuration/).
 
+## Storage and retention
+
+- **Retention is 72h** (`server.retention: "72h"` → `--storage.tsdb.retention.time=72h`).
+  This is a minimal alerting stack, so a 3-day window is plenty: enough history
+  to investigate recent issues, while keeping the TSDB bounded well under the
+  10Gi `/data` PVC. (The chart's 15d default is what exhausted the original
+  4Gi volume and crash-looped the server — see the case study below.)
+- **`DataDiskUsageHigh` alert**: fires when the on-disk data size
+  (`prometheus_tsdb_storage_blocks_bytes` + `prometheus_tsdb_wal_storage_size_bytes`
+    - `prometheus_tsdb_head_chunks_storage_size_bytes`) exceeds `8589934592` bytes
+      (8Gi = 80% of the 10Gi `/data` PVC). This gives early warning before the
+      volume fills up and crash-loops the server. The raw byte value is used because
+      PromQL's binary byte unit is `gib` (gibibyte), not `Gi` — `8Gi` is not a valid
+      PromQL literal.
+- **PVC is 10Gi** (`server.persistentVolume.size: "10Gi"`), on the
+  `truenas-iscsi` StorageClass (which allows volume expansion, so it only ever
+  grows). 10Gi is large headroom for the 72h retention window.
+
 ## Case study: the 2026-11-18 cluster-6 outage
 
 On 2026-11-18 the Proxmox VM hosting `cluster-6` (172.20.17.199) went
