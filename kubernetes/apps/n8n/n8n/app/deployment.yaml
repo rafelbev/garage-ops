@@ -70,6 +70,20 @@ spec:
             limits:
               memory: 1Gi
               cpu: "1"
+          # n8n 3.4.x startup is slow (~65s to serve /healthz: workflow
+          # dependency index, cluster checks, poll-trigger migrations).
+          # Without a startupProbe the liveness probe (3x10s = 30s) SIGTERMs
+          # the container mid-boot, crashlooping the pod. The startupProbe
+          # defers liveness/readiness until n8n is ready, then hands off.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              scheme: HTTP
+            failureThreshold: 30
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
           livenessProbe:
             httpGet:
               path: /healthz
