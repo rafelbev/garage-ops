@@ -859,6 +859,31 @@ This use case covers migrating an application from an existing cluster (e.g., k3
   running processes keep the old keys/certs in memory and mTLS keeps
   failing until they reload the new secrets.
 
+### Key Learnings from the n8n 3.4 Upgrade Crashloop
+
+- **n8n 3.4.x has a slow startup and needs a `startupProbe`.** n8n 3.4.x
+  takes ~65s to serve `/healthz` (it builds the workflow dependency index,
+  runs cluster checks, and migrates durable poll triggers on boot). With
+  only a liveness probe (`failureThreshold: 3` × `periodSeconds: 10` = 30s
+  budget), the kubelet SIGTERMs the container mid-boot and the pod
+  CrashLoopBackOffs — exactly what happened after the 3.3.0 → 3.4.1 image
+  bump. Add a `startupProbe` with a generous budget (`failureThreshold: 30`
+  × `periodSeconds: 10` = 300s); while the startup probe runs, the
+  liveness/readiness probes are paused, and it hands off to the liveness
+  probe once n8n is serving. Same pattern as the 10-minute startup-probe
+  budget used for litellm.
+- **Diagnose a slow start with a probe-less debug pod.** Create a one-shot
+  pod (no probes, `restartPolicy: Never`) mounting the same PVC on the same
+  node and observe startup time + the health endpoint. This isolates "the
+  app is slow to start" from "the app is crashing" — the n8n debug pod
+  started cleanly in <65s and served `/healthz` 200, proving the crashloop
+  was the probe budget, not the app.
+- **`WEBHOOK_URL` is deprecated in n8n 3.4.x:** the container log points to
+  `N8N_WEBHOOK_URL` instead. The repo manifest sets the legacy `WEBHOOK_URL`
+  env var; it still works in 3.4.1 but is slated for removal. If webhooks
+  misbehave after a future n8n upgrade, migrate the env var to
+  `N8N_WEBHOOK_URL`.
+
 ### Key Learnings from the Firecrawl Installation
 
 - **Firecrawl is a multi-process stack, not one container.** The Docker
