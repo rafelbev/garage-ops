@@ -7,7 +7,7 @@ spec:
   chart:
     spec:
       chart: prometheus
-      version: "29.49.0"
+      version: "31.0.0"
       sourceRef:
         kind: HelmRepository
         name: prometheus
@@ -48,9 +48,15 @@ spec:
     prometheus-pushgateway:
       enabled: false
     server:
+      # Keep only the last 48h of data: this is a minimal alerting stack, so
+      # long-term retention isn't needed and it keeps the PVC from filling up
+      # (the 15d default exhausted the volume and crash-looped the server).
+      retention: "48h"
       persistentVolume:
         enabled: true
-        size: 4Gi
+        # 10Gi: generous headroom for the 48h retention window. truenas-iscsi
+        # allows volume expansion, so this only ever grows.
+        size: 10Gi
     # Scrape Kubehealthy directly with a static scrape config (the chart's
     # prometheus.yml does not read ServiceMonitor CRDs).
     extraScrapeConfigs: |
