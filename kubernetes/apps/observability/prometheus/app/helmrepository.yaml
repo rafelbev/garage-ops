@@ -5,4 +5,11 @@ metadata:
   name: prometheus
 spec:
   interval: 1h
-  url: https://prometheus-community.github.io/helm-charts
+  # OCI repository (not the index-based https://prometheus-community.github.io
+  # repo): the index.yaml for prometheus@31.0.0 records a digest that does not
+  # match the republished .tgz (upstream inconsistency), which fails flate's
+  # strict chart-digest check ("digest mismatch: index has X, downloaded Y").
+  # OCI artifacts carry a consistent manifest digest, so flate passes. Flux
+  # appends the chart name to the URL — do not include it here.
+  type: oci
+  url: oci://ghcr.io/prometheus-community/charts
