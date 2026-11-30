@@ -48,12 +48,14 @@ spec:
     prometheus-pushgateway:
       enabled: false
     server:
+      # Keep only the last 48h of data: this is a minimal alerting stack, so
+      # long-term retention isn't needed and it keeps the PVC from filling up
+      # (the 15d default exhausted the volume and crash-looped the server).
+      retention: "48h"
       persistentVolume:
         enabled: true
-        # 10Gi: the 4Gi volume filled up (TSDB "no space left on device",
-        # prometheus-server crash-looped) with the 15d retention. 10Gi gives
-        # ~2x headroom over the 15d requirement. truenas-iscsi allows
-        # volume expansion, so this only ever grows.
+        # 10Gi: generous headroom for the 48h retention window. truenas-iscsi
+        # allows volume expansion, so this only ever grows.
         size: 10Gi
     # Scrape Kubehealthy directly with a static scrape config (the chart's
     # prometheus.yml does not read ServiceMonitor CRDs).
