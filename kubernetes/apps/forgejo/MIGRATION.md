@@ -29,18 +29,18 @@ Migrated from the k3s cluster (namespace `gitea`, service
 | --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `forgejo` | `forgejo` | Forgejo 14.0.2 Deployment, 10 GiB `truenas-iscsi` PVC, ClusterIP service (HTTP), LoadBalancer service (SSH, pinned `172.20.17.142`), HTTPRoute `git.garage.neo-tix.com` |
 
-The database is **not** part of this PR — it stays on the k3s cluster (see
-below).
+The database was **not** part of the original PR — it stayed on the k3s
+cluster at first, and was moved to the consolidated TrueNAS PostgreSQL
+(`172.20.17.150:5432`) on 2026-11-30 (see "Database move" below).
 
 ### Deliberate differences from the source
 
-1. **Database stays on k3s** — the standing decision is to stop running
-   databases in-cluster. Forgejo connects to the existing PostgreSQL 11.14
-   over the k3s `postgresql-external` LoadBalancer IP
-   (`172.20.0.121:5432`), reachable from the Talos cluster's L2. User and
-   password are unchanged (they live in `app.ini` on the data volume).
-   **Caveat:** decommissioning the k3s cluster would cut off the database —
-   plan a DB move before that happens.
+1. **Database moved to the consolidated TrueNAS PostgreSQL.** The
+   database was on the k3s cluster (PostgreSQL 11.14, later re-pointed to
+   the k3s `postgresql-external` LoadBalancer IP `172.20.0.121:5432`); on
+   2026-11-30 it was migrated to the consolidated TrueNAS PostgreSQL at
+   `172.20.17.150:5432` (see "Database move" below). User and password are
+   unchanged (they live in `app.ini` on the data volume).
 2. **Cache adapter `lru`** — the memcached dependency is dropped; app.ini's
    `[cache]` section is rewritten in place on the data volume.
 3. **Runs as root, like the source** (the image's s6-overlay `/init` chdirs
@@ -69,8 +69,9 @@ database password, `INTERNAL_TOKEN` and `JWT_SECRET`, so it is deliberately
 
 - `DOMAIN` / `ROOT_URL` / `SSH_DOMAIN` → `git.garage.neo-tix.com`
 - `[cache]` → `ADAPTER = lru`, `HOST` removed
-- `[database]` → `HOST = 172.20.0.121:5432` (k3s `postgresql-external`
-  LoadBalancer); `USER` / `PASSWD` / `NAME` / `SCHEMA` unchanged
+- `[database]` → `HOST = 172.20.17.150:5432` (consolidated TrueNAS
+  PostgreSQL; was `172.20.0.121:5432` on k3s); `USER` / `PASSWD` / `NAME` /
+  `SCHEMA` unchanged
 
 ## Transfer procedure (executed out-of-band, not in this PR)
 
@@ -82,7 +83,43 @@ database password, `INTERNAL_TOKEN` and `JWT_SECRET`, so it is deliberately
 4. `app.ini` patched in place (domain, cache, database host).
 5. Deployment scaled back to 1; verified: pod Ready, web UI reachable,
    `git clone` over HTTP and SSH, repository and issue counts. The database
-   is untouched — it keeps serving from k3s at `172.20.0.121:5432`.
+   kept serving from k3s at `172.20.0.121:5432` at the time (moved later —
+   see "Database move").
+
+## Database move (2026-11-30, k3s → consolidated TrueNAS PostgreSQL)
+
+As part of the database consolidation (`migration/database-consolidation/`),
+the `gitea` database was moved from the k3s cluster
+(`postgresql-external`, `172.20.0.121:5432`) to the consolidated TrueNAS
+PostgreSQL at `172.20.17.150:5432`.
+
+Procedure (executed out-of-band):
+
+1. Enabled maintenance mode on the source via
+   `INSERT INTO gitea.system_setting (setting_key, setting_value, version, created, updated)
+   VALUES ('maintenance_mode', '1', 1, $NOW, $NOW)` — the `gitea admin hook`
+   CLI was removed in Forgejo 17, so the setting is managed directly in the
+   `system_setting` table.
+2. `pg_dump` of the `gitea` schema from `172.20.0.121:5432` (3.5 GB) inside a
+   probe pod (`postgres:16`) in the `forgejo` namespace.
+3. The target `gitea` database on `172.20.17.150` had been pre-created with
+   an empty `gitea` schema owned by `postgres`; the schema and tables were
+   dropped and the dump restored **as the `gitea` role** so that all 135
+   tables + 120 sequences are owned by `gitea` (matching the source
+   ownership model). Restoring as `postgres` and reassigning ownership
+   (`REASSIGN OWNED BY postgres TO gitea`) hit "required by the database
+   system" errors on PG 17 and was abandoned in favor of a clean restore.
+4. `app.ini`'s `[database] HOST` re-pointed in place on the data volume:
+   `172.20.0.121:5432` → `172.20.17.150:5432`.
+5. Deployment restarted (`kubectl rollout restart`); pod came up 1/1 Ready
+   with 0 restarts, 0 errors.
+6. Maintenance mode disabled on the new database
+   (`DELETE FROM gitea.system_setting WHERE setting_key='maintenance_mode'`).
+7. Verified: site HTTP 200, no maintenance banner, pod connections visible
+   in `pg_stat_activity` on `172.20.17.150`.
+
+The k3s `gitea` database at `172.20.0.121:5432` is now a stale copy (in
+maintenance mode) and can be decommissioned with the k3s cluster.
 
 ## Follow-ups (not in this PR)
 
@@ -91,9 +128,8 @@ database password, `INTERNAL_TOKEN` and `JWT_SECRET`, so it is deliberately
   Until then the old `git.cloud.neo-tix.com` record is dead.
 - **act-runner**: re-register a new runner on `git.garage.neo-tix.com` if
   Forgejo Actions are wanted (old token is bound to the old instance).
-- **Database on k3s**: the `gitea` database stays on the k3s cluster
-  (`postgresql-external` LoadBalancer, `172.20.0.121:5432`). Do **not** delete
-  the k3s `postgresql` namespace as part of decommissioning — Forgejo on
-  Talos depends on it. The `gitea` app namespace on k3s _can_ be deleted once
-  the migration is verified (its PVCs use `Delete` reclaim policy — only after
-  confirming the new instance is fully serving).
+- **Database on k3s: RESOLVED (2026-11-30).** The `gitea` database has been
+  moved to the consolidated TrueNAS PostgreSQL (`172.20.17.150:5432`) — see
+  "Database move" above. The k3s `postgresql` namespace can now be deleted
+  as part of decommissioning (its PVCs use `Delete` reclaim policy; the stale
+  `gitea` database there is no longer read by anything).
