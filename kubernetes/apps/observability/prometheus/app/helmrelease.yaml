@@ -50,7 +50,11 @@ spec:
     server:
       persistentVolume:
         enabled: true
-        size: 4Gi
+        # 10Gi: the 4Gi volume filled up (TSDB "no space left on device",
+        # prometheus-server crash-looped) with the 15d retention. 10Gi gives
+        # ~2x headroom over the 15d requirement. truenas-iscsi allows
+        # volume expansion, so this only ever grows.
+        size: 10Gi
     # Scrape Kubehealthy directly with a static scrape config (the chart's
     # prometheus.yml does not read ServiceMonitor CRDs).
     extraScrapeConfigs: |
