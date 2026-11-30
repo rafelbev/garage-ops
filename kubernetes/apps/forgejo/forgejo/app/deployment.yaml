@@ -9,10 +9,11 @@
 # - /tmp is a plain emptyDir (the source mounted it at /tmp/gitea; GITEA_TEMP
 #   points at /tmp).
 # - Explicit resource requests/limits (the source had none).
-# - The database stays on the k3s cluster (no in-cluster databases anymore):
-#   app.ini's [database] HOST is re-pointed in place to the k3s
-#   `postgresql-external` LoadBalancer IP (172.20.0.121:5432) during
-#   migration; user/password are unchanged.
+# - The database is on the consolidated TrueNAS PostgreSQL (no
+#   in-cluster databases): app.ini's [database] HOST was re-pointed in
+#   place from the k3s `postgresql-external` LoadBalancer IP
+#   (172.20.0.121:5432) to 172.20.17.150:5432 (2026-11-30, DB
+#   consolidation); user/password are unchanged.
 #
 # app.ini lives on the data volume at /data/gitea/conf/app.ini and is updated
 # in place during migration (domain -> git.garage.neo-tix.com, cache adapter,
