@@ -42,6 +42,11 @@ spec:
                 secretKeyRef:
                   name: firefly-iii-secrets
                   key: db-password
+            - name: APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: firefly-iii-secrets
+                  key: app-key
             - name: DEFAULT_LANGUAGE
               value: "en_US"
             - name: DEFAULT_LOCALE
