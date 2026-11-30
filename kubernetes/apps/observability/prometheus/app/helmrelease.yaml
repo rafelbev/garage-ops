@@ -48,13 +48,13 @@ spec:
     prometheus-pushgateway:
       enabled: false
     server:
-      # Keep only the last 48h of data: this is a minimal alerting stack, so
-      # long-term retention isn't needed and it keeps the PVC from filling up
-      # (the 15d default exhausted the volume and crash-looped the server).
-      retention: "48h"
+      # Keep the last 72h of data: this is a minimal alerting stack, so a
+      # 3-day window is plenty and keeps the PVC from filling up (the 15d
+      # default exhausted the volume and crash-looped the server).
+      retention: "72h"
       persistentVolume:
         enabled: true
-        # 10Gi: generous headroom for the 48h retention window. truenas-iscsi
+        # 10Gi: generous headroom for the 72h retention window. truenas-iscsi
         # allows volume expansion, so this only ever grows.
         size: 10Gi
     # Scrape Kubehealthy directly with a static scrape config (the chart's
@@ -82,3 +82,24 @@ spec:
                     (namespace {{ $labels.namespace }}) has been failing for
                     5 minutes. The end-to-end path through the
                     envoy-external gateway may be degraded.
+          # Alert before the /data PVC fills up: sum of the TSDB blocks, WAL
+          # and head chunks is the on-disk data size; 8589934592 bytes = 8Gi
+          # = 80% of the 10Gi PVC. (PromQL byte unit is `gib`, not `Gi`, so
+          # the raw byte value is used to stay unambiguous.)
+          - name: disk.rules
+            rules:
+              - alert: DataDiskUsageHigh
+                expr: >
+                  prometheus_tsdb_storage_blocks_bytes
+                  + prometheus_tsdb_wal_storage_size_bytes
+                  + prometheus_tsdb_head_chunks_storage_size_bytes
+                  > 8589934592
+                for: 5m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: Prometheus data disk is above 80% used
+                  description: >-
+                    The Prometheus /data PVC (10Gi) is using more than 80%
+                    (8Gi). Expand the PVC or reduce retention before it
+                    fills up and crash-loops the server.
