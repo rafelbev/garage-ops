@@ -1,0 +1,50 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: velero
+spec:
+  chart:
+    spec:
+      chart: velero
+      sourceRef:
+        kind: HelmRepository
+        name: vmware-tanzu
+      version: "12.2.5"
+  interval: 1h
+  values:
+    # --- Image ---
+    image:
+      repository: docker.io/velero/velero
+      tag: v1.18.2
+      pullPolicy: IfNotPresent
+    # --- Credentials (pre-existing secret, sops-managed) ---
+    credentials:
+      useSecret: true
+      existingSecret: velero-s3-credentials
+    # --- BackupStorageLocation (TrueNAS S3, self-signed) ---
+    backupStorageLocation:
+      provider: aws
+      bucket: velero-backups
+      config:
+        s3ForcePathStyle: true
+        s3Url: fileserver.intranet.neo-tix.com:443
+      insecureSkipTLSVerify: true
+      credential:
+        name: velero-s3-credentials
+        key: cloud
+    # --- Plugins (initContainers) ---
+    initContainers:
+      - name: velero-plugin-for-aws
+        image: velero/velero-plugin-for-aws:v1.14.5
+        imagePullPolicy: IfNotPresent
+        volumeMounts:
+          - mountPath: /target
+            name: plugins
+    # --- Resources ---
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+      limits:
+        memory: 512Mi
+        cpu: 500m
