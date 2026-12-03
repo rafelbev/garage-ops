@@ -27,19 +27,11 @@ spec:
             - containerPort: 3333
               name: http
           env:
-            - name: DB_HOST
-              value: "172.20.17.150"
-            - name: DB_PORT
-              value: "5432"
-            - name: DB_NAME
-              value: "ghostfolio"
-            - name: DB_USERNAME
-              value: "ghostfolio"
-            - name: DB_PASSWORD
+            - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: ghostfolio-secrets
-                  key: db-password
+                  key: database-url
             - name: ACCESS_TOKEN_SALT
               valueFrom:
                 secretKeyRef:
