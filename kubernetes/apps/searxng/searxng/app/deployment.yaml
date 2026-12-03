@@ -30,7 +30,7 @@ spec:
             - name: TZ
               value: "Europe/Malta"
             - name: SEARXNG_REDIS_URL
-              value: "redis://localhost:6379"
+              value: "redis://redis.intranet.neo-tix.com:6379"
           resources:
             requests:
               memory: 128Mi
@@ -48,16 +48,3 @@ spec:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10
-        - name: valkey
-          image: valkey/valkey:latest
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 6379
-              name: redis
-          resources:
-            requests:
-              memory: 64Mi
-              cpu: 50m
-            limits:
-              memory: 256Mi
-              cpu: 200m
