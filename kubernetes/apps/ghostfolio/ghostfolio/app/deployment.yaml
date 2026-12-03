@@ -42,6 +42,15 @@ spec:
                 secretKeyRef:
                   name: ghostfolio-secrets
                   key: jwt-secret-key
+            - name: REDIS_HOST
+              value: redis.intranet.neo-tix.com
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ghostfolio-secrets
+                  key: redis-password
             - name: TZ
               value: "Europe/Malta"
           resources:
