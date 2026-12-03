@@ -40,6 +40,16 @@ spec:
                 secretKeyRef:
                   name: ghostfolio-secrets
                   key: db-password
+            - name: ACCESS_TOKEN_SALT
+              valueFrom:
+                secretKeyRef:
+                  name: ghostfolio-secrets
+                  key: access-token-salt
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ghostfolio-secrets
+                  key: jwt-secret-key
             - name: TZ
               value: "Europe/Malta"
           resources:
