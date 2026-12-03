@@ -29,8 +29,9 @@ spec:
           env:
             - name: TZ
               value: "Europe/Malta"
-            - name: SEARXNG_REDIS_URL
-              value: "redis://redis.intranet.neo-tix.com:6379"
+          envFrom:
+            - secretRef:
+                name: searxng-redis
           resources:
             requests:
               memory: 128Mi
