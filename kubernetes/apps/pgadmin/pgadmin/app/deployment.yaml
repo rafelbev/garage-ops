@@ -41,7 +41,7 @@ spec:
         runAsUser: 5050
       containers:
         - name: pgadmin4
-          image: docker.io/dpage/pgadmin4:8.10
+          image: docker.io/dpage/pgadmin4:8.14
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
