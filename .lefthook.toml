@@ -1,3 +1,8 @@
+# Git hooks are often run by programs that don't source the interactive shell
+# (e.g. WebStorm's commit action), so the mise shims directory is missing from
+# PATH and mise-managed tools (zizmor, oxfmt, just, ...) are not found.
+# Extend PATH for every hook command so they find the mise tools.
+
 [pre-commit]
 parallel = true
 skip = ["merge", "rebase"]
@@ -6,31 +11,38 @@ skip = ["merge", "rebase"]
 glob = ["*.just", ".justfile"]
 run = 'for f in {staged_files}; do just --justfile "$f" --fmt; done'
 stage_fixed = true
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
 
 [pre-commit.commands.format-mise]
 glob = [".mise.toml", ".mise/config.toml"]
 run = "mise fmt"
 stage_fixed = true
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
 
 [pre-commit.commands.format-json]
 glob = ["*.json", "*.json5", "*.jsonc"]
 run = "oxfmt {staged_files}"
 stage_fixed = true
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
 
 [pre-commit.commands.format-markdown]
 glob = ["*.md", "*.markdown", "*.mdx"]
 run = "oxfmt {staged_files}"
 stage_fixed = true
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
 
 [pre-commit.commands.format-yaml]
 glob = ["*.yaml", "*.yml"]
 run = "oxfmt {staged_files}"
 stage_fixed = true
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
 
 [pre-commit.commands.mise-lock]
 glob = [".mise.toml", ".mise/config.toml"]
 run = 'mise lock && { for f in {staged_files}; do l="$(dirname "$f")/mise.lock"; [ -f "$l" ] && git add "$l"; done; true; }'
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
 
 [pre-commit.commands.zizmor]
 glob = [".github/workflows/*.yaml", ".github/actions/**/action.yaml"]
 run = "zizmor --offline {staged_files}"
+env = { PATH = "$PATH:/home/raphael/.local/share/mise/shims" }
