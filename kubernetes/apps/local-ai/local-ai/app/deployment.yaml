@@ -93,11 +93,11 @@ spec:
           resources:
             requests:
               nvidia.com/gpu: "1"
-              memory: 8Gi
+              memory: 24Gi
               cpu: "1"
             limits:
               nvidia.com/gpu: "1"
-              memory: 24Gi
+              memory: 32Gi
           # Probes are the source-verified LocalAI endpoints
           # (core/http/routes/health.go):
           #   /healthz  - liveness, always 200 once the process is up
