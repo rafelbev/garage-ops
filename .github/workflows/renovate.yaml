@@ -92,9 +92,10 @@ jobs:
           RENOVATE_PLATFORM: github
           # RENOVATE_REPOSITORIES maps to Renovate's `repositories` option, an
           # array. Only this repo is monitored here; the other repos are handled
-          # by their own Renovate setups. (The env->config `array` coercion does
-          # NOT split on spaces: it tries JSON5 first, then splits on COMMA — so
-          # if a second repo is ever added here, comma-separate them.)
+          # array. Only this repo is monitored here; the other repo is handled
+          # by its own Renovate setup. (The env->config `array` coercion does
+          # NOT split on spaces: it tries JSON5 first, then splits on COMMA;
+          # so if a second repo is ever added here, comma-separate them.)
           RENOVATE_REPOSITORIES: rafelbev/garage-ops
           RENOVATE_GIT_AUTHOR: "Renovate Bot <rafelbev-renovate-bot@users.noreply.github.com>"
           RENOVATE_USERNAME: rafelbev-renovate-bot
