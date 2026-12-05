@@ -28,3 +28,4 @@ __pycache__/
 Thumbs.db
 /talos/output/
 /talos/rendered/
+.idea/
