@@ -56,8 +56,6 @@ spec:
             - containerPort: 8080
               name: http
           env:
-            - name: GODEBUG
-              value: "netdns=cgo"
             - name: TZ
               value: "Europe/Malta"
             - name: DEBUG
