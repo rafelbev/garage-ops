@@ -35,7 +35,7 @@ spec:
       restartPolicy: Always
       containers:
         - name: camofox
-          image: ghcr.io/jo-inc/camofox-browser:1.8.0
+          image: ghcr.io/jo-inc/camofox-browser:1.19.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9377
