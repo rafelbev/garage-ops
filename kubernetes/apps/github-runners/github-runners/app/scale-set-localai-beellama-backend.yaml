@@ -94,7 +94,7 @@ spec:
           # command; we set it explicitly because we hand-roll the containers
           # (containerMode is "none") to keep the dind-data /var/lib/docker mount.
           - name: runner
-            image: ghcr.io/actions/actions-runner:2.338.2
+            image: ghcr.io/actions/actions-runner:2.339.0
             command:
               - /home/runner/run.sh
             env:
