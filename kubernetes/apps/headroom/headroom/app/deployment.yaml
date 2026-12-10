@@ -23,7 +23,7 @@ spec:
       restartPolicy: Always
       containers:
         - name: headroom
-          image: ghcr.io/headroomlabs-ai/headroom:0.45.0
+          image: ghcr.io/headroomlabs-ai/headroom:0.46.0
           imagePullPolicy: IfNotPresent
           workingDir: /workspace
           command:
