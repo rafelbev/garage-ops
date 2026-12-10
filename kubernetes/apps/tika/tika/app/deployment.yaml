@@ -21,7 +21,7 @@ spec:
       restartPolicy: Always
       containers:
         - name: tika
-          image: apache/tika:4.2.0-1-full
+          image: apache/tika:4.3.0-1-full
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9998
