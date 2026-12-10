@@ -56,7 +56,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: updater
-              image: docker.io/curlimages/curl:8.23.0
+              image: docker.io/curlimages/curl:8.24.0
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
