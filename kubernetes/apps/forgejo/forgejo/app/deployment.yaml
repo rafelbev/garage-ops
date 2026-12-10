@@ -47,7 +47,7 @@ spec:
         fsGroup: 1000
       initContainers:
         - name: fix-ownership
-          image: code.forgejo.org/forgejo/forgejo:17.0.2
+          image: code.forgejo.org/forgejo/forgejo:17.0.3
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
@@ -69,7 +69,7 @@ spec:
               mountPath: /data
       containers:
         - name: forgejo
-          image: code.forgejo.org/forgejo/forgejo:17.0.2
+          image: code.forgejo.org/forgejo/forgejo:17.0.3
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
