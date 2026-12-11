@@ -73,11 +73,11 @@ spec:
           secretKeyRef:
             name: open-webui
             key: database-url
-      # Single-replica + no-surge rollout (see `strategy` below) means exactly
-      # one Pod is ever running, so the app can safely migrate its own schema
-      # at startup (config.py runs `alembic upgrade head` when this is true).
-      # Do NOT raise replicaCount above 1 while this is true — two replicas
-      # would race the same migrations. See README.
+      # The app migrates its own schema at startup (config.py runs
+      # `alembic upgrade head` when this is true). The no-surge rollout (see
+      # `strategy` below) starts new Pods one at a time, so the startup
+      # migration never races. Keep maxSurge: 0 — raising it lets two Pods
+      # start (and migrate) at once. See README.
       - name: ENABLE_DB_MIGRATIONS
         value: "true"
       # Tuned connection pools for a shared database (per the Open Web UI docs).
@@ -89,8 +89,8 @@ spec:
         value: "2000"
     persistence:
       # Shared ReadWriteMany NFS volume for uploads + model caches (RWX so the
-      # pod can reschedule freely). The database no longer lives on this volume
-      # (it is in Postgres).
+      # pods can reschedule freely). The database no longer lives on this
+      # volume (it is in Postgres).
       # Note: the storage class cannot be changed on an existing PVC — the old
       # truenas-iscsi PVC must be deleted (after copying uploads + cache) so the
       # chart provisions a fresh truenas-nfs PVC. See README.
@@ -105,13 +105,13 @@ spec:
       # Deployment instead of StatefulSet: the app is now stateless (all state
       # lives in Postgres + the shared NFS volume), so replicas are interchangeable.
       kind: Deployment
-    # Exactly one replica: with ENABLE_DB_MIGRATIONS=true the app migrates its
-    # schema at startup, which is only race-free while a single Pod runs. The
-    # no-surge rollout below terminates the old Pod before the new one starts,
-    # so old and new code never share a schema mid-rollout (v0.14.0 renames
-    # chat.tasks -> chat.todos). Trade-off: a short outage on every upgrade/
-    # restart and no redundancy — see README.
-    replicaCount: 1
+    # Two replicas for availability. The no-surge rollout below starts new Pods
+    # one at a time (each only after the previous is Ready), so the startup
+    # migration (ENABLE_DB_MIGRATIONS=true) never races. Caveat: during a
+    # rollout an old Pod still serves the old code while a new Pod migrates, so
+    # a *renaming* migration briefly breaks the old Pod's queries (v0.14.0
+    # renames chat.tasks -> chat.todos) until it is replaced — see README.
+    replicaCount: 2
     strategy:
       type: RollingUpdate
       rollingUpdate:

@@ -205,12 +205,12 @@ populated _before_ the Deployment is scaled up. The sequence used here:
 - **HelmRelease `open-webui`** — chart `open-webui` `18.5.0`, image
   `ghcr.io/open-webui/open-webui:v0.14.0`. Websocket wired to the shared
   out-of-cluster Redis (see "Redis" above). `persistence` uses `truenas-nfs`
-  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 1` with a no-surge
+  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 2` with a no-surge
   rollout (`maxSurge: 0`, `maxUnavailable: 1`) and `ENABLE_DB_MIGRATIONS=true`
-  so the app migrates its schema at startup — see "Schema migrations on
-  upgrade". The chart version and the image tag are separate Renovate-managed
-  dependencies — the chart's `appVersion` is only a default, superseded by the
-  explicit `image.tag`.
+  so the app migrates its schema at startup without racing — see "Schema
+  migrations on upgrade". The chart version and the image tag are separate
+  Renovate-managed dependencies — the chart's `appVersion` is only a default,
+  superseded by the explicit `image.tag`.
 - **Secret `open-webui`** (SOPS-encrypted) — `redis-url` (the full connection
   URL to the shared out-of-cluster Redis, db index `3`), `webui-secret-key`
   (a stable `WEBUI_SECRET_KEY`, see below), and `database-url` (the full
@@ -235,30 +235,31 @@ managed in git. The value is a 32-byte random hex string.
 Open WebUI migrates its own schema at startup: `config.py` runs
 `run_migrations()` (the alembic API, `upgrade head`) at import time whenever
 `ENABLE_DB_MIGRATIONS` is true (the app default, `env.py`:
-`os.getenv('ENABLE_DB_MIGRATIONS', 'True')`). This deployment runs a
-**single replica** (`replicaCount: 1`) with a **no-surge rollout**
-(`maxSurge: 0`, `maxUnavailable: 1`) and `ENABLE_DB_MIGRATIONS=true`, so
-exactly one pod is ever running and the migration happens automatically on
-every bump or restart — race-free, and the old pod is terminated before the
-new one migrates. The chart itself contains no migration hook or Job (checked
+`os.getenv('ENABLE_DB_MIGRATIONS', 'True')`). This deployment keeps **two
+replicas** for availability, uses a **no-surge rollout** (`maxSurge: 0`,
+`maxUnavailable: 1`), and sets `ENABLE_DB_MIGRATIONS=true`. The no-surge
+rollout starts new pods one at a time — each only after the previous is Ready
+— so the startup migration never races, and it happens automatically on every
+bump or restart. The chart itself contains no migration hook or Job (checked
 18.5.0 and 19.0.0), so the app-side startup migration is the only automatic
 path.
 
-Single-pod operation is required here, not just convenient:
+Why the no-surge rollout matters, and what it does not fix:
 
-- Two replicas starting at once would both run `alembic upgrade head`;
-  alembic has no advisory lock, so they race — one fails on an already-applied
-  migration and the pod crash-loops.
-- The v0.14.0 migrations rename `chat.tasks` → `chat.todos`, so old and new
-  code cannot share one schema during a rollout; the no-surge rollout keeps
-  the old code from serving against a renamed schema.
-
-**Do not raise `replicaCount` above 1 while `ENABLE_DB_MIGRATIONS=true`.** If
-you need multiple replicas, set the flag back to `false` and use the manual
-runbook below. Trade-off: every upgrade/restart has a short outage window
-(pod start + migration check) and there is no redundancy; if a migration ever
-fails the pod crash-loops (loud and visible) until it is fixed with the
-runbook.
+- Two pods starting at once would both run `alembic upgrade head`; alembic has
+  no advisory lock, so they race — one fails on an already-applied migration
+  and crash-loops. `maxSurge: 0` starts new pods one at a time, so this never
+  happens. **Do not raise `maxSurge` above 0 while the flag is true.**
+- During a rollout the old pod keeps serving old code while a new pod
+  migrates. Purely additive migrations are fine, but a _renaming_ migration
+  briefly breaks the old pod's queries (v0.14.0 renames `chat.tasks` →
+  `chat.todos`) until the old pod is replaced — a short window inherent to
+  rolling updates that carry a breaking schema change.
+- A mass pod eviction (node drain) recreates pods without serialization, so two
+  can start at once; the race only bites if the DB is behind (right after a
+  bump). Drain nodes after the rollout, not during it.
+- If a migration ever fails, the new pod crash-loops (loud and visible) and the
+  rollout stalls until you fix it with the manual runbook below.
 
 ### Incident (why this exists)
 
@@ -345,14 +346,13 @@ replicas with `ENABLE_DB_MIGRATIONS=false`.
   `CREATE EXTENSION vector` — it must be pre-created by the superuser (see the
   DB + role setup above). Otherwise the app fails on first boot with a
   permission error.
-- **Startup migrations require exactly one pod.** `ENABLE_DB_MIGRATIONS=true`
+- **Startup migrations need a no-surge rollout.** `ENABLE_DB_MIGRATIONS=true`
   makes the app run `alembic upgrade head` at every startup; that is only
-  race-free while a single replica runs (`replicaCount: 1` + no-surge
-  rollout). Raising the replica count while the flag is true makes two pods
-  race the same migration. The v0.14.0 bump (PR #724) ran with the flag
-  `false` and no manual migration, so the app served against the old schema
-  for ~20 hours (`chat.task_id` missing) — see "Schema migrations on
-  upgrade" above.
+  race-free when new pods start one at a time (`maxSurge: 0`). Raising
+  `maxSurge` lets two pods migrate simultaneously and one crash-loops. The
+  v0.14.0 bump (PR #724) ran with the flag `false` and no manual migration, so
+  the app served against the old schema for ~20 hours (`chat.task_id` missing)
+  — see "Schema migrations on upgrade" above.
 - **The `vector` extension must exist in the database.** If it was not
   pre-created and `PGVECTOR_CREATE_EXTENSION` is left at its default (`true`),
   the pod will crash-loop. Create it as the superuser, or set
