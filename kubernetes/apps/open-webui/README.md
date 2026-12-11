@@ -205,10 +205,12 @@ populated _before_ the Deployment is scaled up. The sequence used here:
 - **HelmRelease `open-webui`** — chart `open-webui` `18.5.0`, image
   `ghcr.io/open-webui/open-webui:v0.14.0`. Websocket wired to the shared
   out-of-cluster Redis (see "Redis" above). `persistence` uses `truenas-nfs`
-  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 2`. The chart
-  version and the image tag are separate Renovate-managed dependencies — the
-  chart's `appVersion` is only a default, superseded by the explicit
-  `image.tag`.
+  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 1` with a no-surge
+  rollout (`maxSurge: 0`, `maxUnavailable: 1`) and `ENABLE_DB_MIGRATIONS=true`
+  so the app migrates its schema at startup — see "Schema migrations on
+  upgrade". The chart version and the image tag are separate Renovate-managed
+  dependencies — the chart's `appVersion` is only a default, superseded by the
+  explicit `image.tag`.
 - **Secret `open-webui`** (SOPS-encrypted) — `redis-url` (the full connection
   URL to the shared out-of-cluster Redis, db index `3`), `webui-secret-key`
   (a stable `WEBUI_SECRET_KEY`, see below), and `database-url` (the full
@@ -232,18 +234,35 @@ managed in git. The value is a 32-byte random hex string.
 
 Open WebUI migrates its own schema at startup: `config.py` runs
 `run_migrations()` (the alembic API, `upgrade head`) at import time whenever
-`ENABLE_DB_MIGRATIONS` is true — the app default (`env.py`:
-`os.getenv('ENABLE_DB_MIGRATIONS', 'True')`). This deployment pins
-`ENABLE_DB_MIGRATIONS=false` in the HelmRelease values, because with two
-replicas both would race the same migrations at startup. The chart itself
-contains no migration hook or Job (checked 18.5.0 and 19.0.0), so with the
-flag false **no pod restart migrates the DB — regardless of how the upgrade
-was delivered (image tag bump or chart version bump)**. Every bump must
-therefore be followed by a manual `alembic upgrade head` from the new image
-(or by flipping the flag on a single replica), otherwise the app runs against
-the old schema and fails at runtime with `UndefinedColumn` errors.
+`ENABLE_DB_MIGRATIONS` is true (the app default, `env.py`:
+`os.getenv('ENABLE_DB_MIGRATIONS', 'True')`). This deployment runs a
+**single replica** (`replicaCount: 1`) with a **no-surge rollout**
+(`maxSurge: 0`, `maxUnavailable: 1`) and `ENABLE_DB_MIGRATIONS=true`, so
+exactly one pod is ever running and the migration happens automatically on
+every bump or restart — race-free, and the old pod is terminated before the
+new one migrates. The chart itself contains no migration hook or Job (checked
+18.5.0 and 19.0.0), so the app-side startup migration is the only automatic
+path.
 
-This is exactly what happened with the v0.13.5 → v0.14.0 bump (PR #724,
+Single-pod operation is required here, not just convenient:
+
+- Two replicas starting at once would both run `alembic upgrade head`;
+  alembic has no advisory lock, so they race — one fails on an already-applied
+  migration and the pod crash-loops.
+- The v0.14.0 migrations rename `chat.tasks` → `chat.todos`, so old and new
+  code cannot share one schema during a rollout; the no-surge rollout keeps
+  the old code from serving against a renamed schema.
+
+**Do not raise `replicaCount` above 1 while `ENABLE_DB_MIGRATIONS=true`.** If
+you need multiple replicas, set the flag back to `false` and use the manual
+runbook below. Trade-off: every upgrade/restart has a short outage window
+(pod start + migration check) and there is no redundancy; if a migration ever
+fails the pod crash-loops (loud and visible) until it is fixed with the
+runbook.
+
+### Incident (why this exists)
+
+The v0.13.5 → v0.14.0 bump (PR #724,
 merged 2026-12-10): Flux rolled the Deployment, but no one ran the migrations,
 so the DB stayed at revision `5e7a2c9d4b13` while the image's head was
 `3b7e1c9a5f20` — 9 pending migrations. Chat creation failed with
@@ -251,7 +270,11 @@ so the DB stayed at revision `5e7a2c9d4b13` while the image's head was
 the error every second for ~20 hours until the migrations were applied on
 2026-12-11.
 
-### Runbook
+### Manual migration runbook (fallback)
+
+Use this when startup auto-migration fails (the pod crash-loops on a bad
+migration), when recovering a DB that drifted behind, or when running multiple
+replicas with `ENABLE_DB_MIGRATIONS=false`.
 
 1. **Check how far behind the DB is.** Any running pod works — the image ships
    `alembic` on its PATH and `DATABASE_URL` is in the pod env (wired from the
@@ -301,10 +324,10 @@ the error every second for ~20 hours until the migrations were applied on
     kubectl -n open-webui delete pod owui-dump
     ```
 
-3. **Apply online.** The migrations are additive DDL and column renames; the
-   locks are brief and the app keeps serving. No scale-down is needed — with
-   the flag pinned false the replicas never migrate at startup, so they
-   cannot race:
+3. **Apply.** The migrations are additive DDL and column renames; the locks
+   are brief and the app keeps serving. A running pod does not re-run
+   migrations (only at startup), so an online apply is safe regardless of the
+   flag:
 
     ```bash
     kubectl -n open-webui exec <pod> -- sh -c \
@@ -322,15 +345,14 @@ the error every second for ~20 hours until the migrations were applied on
   `CREATE EXTENSION vector` — it must be pre-created by the superuser (see the
   DB + role setup above). Otherwise the app fails on first boot with a
   permission error.
-- **Migrations only run at startup when `ENABLE_DB_MIGRATIONS=true`** (the
-  app default; `config.py` runs `alembic upgrade head` at import). This
-  deployment pins it `false` — two replicas would race at startup — so no
-  image bump or chart bump migrates the DB automatically. After every bump,
-  run `alembic upgrade head` once from the new image (or flip the flag on a
-  single replica) and verify `alembic current` == `heads` — see "Schema
-  migrations on upgrade" above. The v0.14.0 bump (PR #724) was merged
-  without this step, and the app ran against the old schema for ~20 hours
-  (`chat.task_id` missing).
+- **Startup migrations require exactly one pod.** `ENABLE_DB_MIGRATIONS=true`
+  makes the app run `alembic upgrade head` at every startup; that is only
+  race-free while a single replica runs (`replicaCount: 1` + no-surge
+  rollout). Raising the replica count while the flag is true makes two pods
+  race the same migration. The v0.14.0 bump (PR #724) ran with the flag
+  `false` and no manual migration, so the app served against the old schema
+  for ~20 hours (`chat.task_id` missing) — see "Schema migrations on
+  upgrade" above.
 - **The `vector` extension must exist in the database.** If it was not
   pre-created and `PGVECTOR_CREATE_EXTENSION` is left at its default (`true`),
   the pod will crash-loop. Create it as the superuser, or set

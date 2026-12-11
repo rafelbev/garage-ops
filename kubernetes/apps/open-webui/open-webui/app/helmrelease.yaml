@@ -63,8 +63,9 @@ spec:
           secretKeyRef:
             name: open-webui
             key: database-url
-      # Use pgvector for the vector DB so both replicas share it (ChromaDB is
-      # local-to-the-container and cannot be shared across replicas).
+      # Use pgvector for the vector DB so the schema + vectors live in shared
+      # Postgres (ChromaDB is local to the container and cannot be shared
+      # across pods).
       - name: VECTOR_DB
         value: pgvector
       - name: PGVECTOR_DB_URL
@@ -72,11 +73,13 @@ spec:
           secretKeyRef:
             name: open-webui
             key: database-url
-      # Migrations already applied to the database (see README); keep the
-      # database in sync by running migrations on exactly one replica at a time
-      # during upgrades.
+      # Single-replica + no-surge rollout (see `strategy` below) means exactly
+      # one Pod is ever running, so the app can safely migrate its own schema
+      # at startup (config.py runs `alembic upgrade head` when this is true).
+      # Do NOT raise replicaCount above 1 while this is true — two replicas
+      # would race the same migrations. See README.
       - name: ENABLE_DB_MIGRATIONS
-        value: "false"
+        value: "true"
       # Tuned connection pools for a shared database (per the Open Web UI docs).
       - name: DATABASE_POOL_SIZE
         value: "15"
@@ -85,8 +88,9 @@ spec:
       - name: THREAD_POOL_SIZE
         value: "2000"
     persistence:
-      # Shared ReadWriteMany NFS volume so both replicas share uploads + model
-      # caches. The database no longer lives on this volume (it is in Postgres).
+      # Shared ReadWriteMany NFS volume for uploads + model caches (RWX so the
+      # pod can reschedule freely). The database no longer lives on this volume
+      # (it is in Postgres).
       # Note: the storage class cannot be changed on an existing PVC — the old
       # truenas-iscsi PVC must be deleted (after copying uploads + cache) so the
       # chart provisions a fresh truenas-nfs PVC. See README.
@@ -101,7 +105,18 @@ spec:
       # Deployment instead of StatefulSet: the app is now stateless (all state
       # lives in Postgres + the shared NFS volume), so replicas are interchangeable.
       kind: Deployment
-    replicaCount: 2
+    # Exactly one replica: with ENABLE_DB_MIGRATIONS=true the app migrates its
+    # schema at startup, which is only race-free while a single Pod runs. The
+    # no-surge rollout below terminates the old Pod before the new one starts,
+    # so old and new code never share a schema mid-rollout (v0.14.0 renames
+    # chat.tasks -> chat.todos). Trade-off: a short outage on every upgrade/
+    # restart and no redundancy — see README.
+    replicaCount: 1
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 0
+        maxUnavailable: 1
     revisionHistoryLimit: 10
     resources:
       limits:
