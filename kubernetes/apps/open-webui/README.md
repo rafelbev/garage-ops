@@ -289,10 +289,13 @@ replicas with `ENABLE_DB_MIGRATIONS=false`.
     If `current` differs from `heads`, migrations are pending;
     `alembic history -r <current>:heads` lists them.
 
-2. **Back up first.** Some migrations are irreversible (`3b7e1c9a5f20` hashes
-   stored API keys in place). `pg_dump` must be ≥ the server's major version —
-   the server is PostgreSQL 18, so use a `postgres:18-alpine` probe pod that
-   reads the connection string from the secret:
+2. **Back up first.** Some migrations are irreversible — `3b7e1c9a5f20` hashes
+   stored API keys in place and its `downgrade()` is a no-op (`pass`) — so the
+   dump is a **restore, not a rollback**: if you must go back to the old image,
+   restore the dump and pin the image tag together. `pg_dump` must be ≥ the
+   server's major version — the server is PostgreSQL 18, so use a
+   `postgres:18-alpine` probe pod that reads the connection string from the
+   secret:
 
     ```yaml
     # owui-dump.yaml
@@ -325,10 +328,18 @@ replicas with `ENABLE_DB_MIGRATIONS=false`.
     kubectl -n open-webui delete pod owui-dump
     ```
 
-3. **Apply.** The migrations are additive DDL and column renames; the locks
-   are brief and the app keeps serving. A running pod does not re-run
-   migrations (only at startup), so an online apply is safe regardless of the
-   flag:
+3. **Apply.** First confirm every pod runs the new image — a rollout that has
+   not finished, or a rollback, leaves a replica on the old image that will
+   read the new schema and fail:
+
+    ```bash
+    kubectl -n open-webui get pods -o jsonpath='{range .items[*]}{.metadata.name}={.spec.containers[0].image}{"\n"}{end}'
+    ```
+
+    The migrations are additive DDL and column renames; the locks are brief and
+    new-image pods keep serving (they pick the new schema up immediately). A
+    running pod does not re-run migrations (only at startup), so an online apply
+    is safe regardless of the flag:
 
     ```bash
     kubectl -n open-webui exec <pod> -- sh -c \
