@@ -8,7 +8,7 @@ via Flux.
 ## Architecture
 
 - **Deployment `open-webui`** (2 replicas) — the
-  `ghcr.io/open-webui/open-webui:v0.13.5` image. The app is stateless: all
+  `ghcr.io/open-webui/open-webui:v0.14.0` image. The app is stateless: all
   durable state lives in PostgreSQL, so the replicas are interchangeable and
   can be scaled freely.
 - **PostgreSQL backend** — the database is the consolidated Postgres at
@@ -203,7 +203,7 @@ populated _before_ the Deployment is scaled up. The sequence used here:
 ## Configuration
 
 - **HelmRelease `open-webui`** — chart `open-webui` `18.4.0`, image
-  `ghcr.io/open-webui/open-webui:v0.13.5`. Websocket wired to the shared
+  `ghcr.io/open-webui/open-webui:v0.14.0`. Websocket wired to the shared
   out-of-cluster Redis (see "Redis" above). `persistence` uses `truenas-nfs`
   (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 2`.
 - **Secret `open-webui`** (SOPS-encrypted) — `redis-url` (the full connection
@@ -225,16 +225,100 @@ managed in git. The value is a 32-byte random hex string.
 > (users re-login); stored passwords are unaffected (they are bcrypt-hashed,
 > not keyed by `WEBUI_SECRET_KEY`).
 
+## Schema migrations on upgrade
+
+The app ships Alembic migrations, but **nothing runs them automatically**:
+`ENABLE_DB_MIGRATIONS=false`, and the container entrypoint
+(`/app/backend/start.sh`) execs `uvicorn` with no migration step at all. Every
+image bump must therefore be followed by a manual `alembic upgrade head` from
+the new image — otherwise the app runs against the old schema and fails at
+runtime with `UndefinedColumn` errors.
+
+This is exactly what happened with the v0.13.5 → v0.14.0 bump (PR #724,
+merged 2026-12-10): Flux rolled the Deployment, but no one ran the migrations,
+so the DB stayed at revision `5e7a2c9d4b13` while the image's head was
+`3b7e1c9a5f20` — 9 pending migrations. Chat creation failed with
+`column "chat.task_id" does not exist`, and the background scheduler logged
+the error every second for ~20 hours until the migrations were applied on
+2026-12-11.
+
+### Runbook
+
+1. **Check how far behind the DB is.** Any running pod works — the image ships
+   `alembic` on its PATH and `DATABASE_URL` is in the pod env (wired from the
+   `open-webui` secret, key `database-url`):
+
+    ```bash
+    kubectl -n open-webui exec <pod> -- sh -c \
+      'cd /app/backend/open_webui && alembic current && alembic heads'
+    ```
+
+    If `current` differs from `heads`, migrations are pending;
+    `alembic history -r <current>:heads` lists them.
+
+2. **Back up first.** Some migrations are irreversible (`3b7e1c9a5f20` hashes
+   stored API keys in place). `pg_dump` must be ≥ the server's major version —
+   the server is PostgreSQL 18, so use a `postgres:18-alpine` probe pod that
+   reads the connection string from the secret:
+
+    ```yaml
+    # owui-dump.yaml
+    apiVersion: v1
+    kind: Pod
+    metadata:
+        name: owui-dump
+        namespace: open-webui
+    spec:
+        restartPolicy: Never
+        containers:
+            - name: dump
+              image: postgres:18-alpine
+              command: ["sleep", "3600"]
+              env:
+                  - name: DATABASE_URL
+                    valueFrom:
+                        secretKeyRef:
+                            name: open-webui
+                            key: database-url
+    ```
+
+    ```bash
+    kubectl apply -f owui-dump.yaml
+    kubectl -n open-webui wait --for=condition=Ready pod/owui-dump --timeout=120s
+    kubectl -n open-webui exec owui-dump -- sh -c \
+      'pg_dump "$DATABASE_URL" -Fc -f /tmp/openwebui-pre-migration.dump'
+    kubectl -n open-webui cp owui-dump:/tmp/openwebui-pre-migration.dump \
+      ./openwebui-pre-migration.dump
+    kubectl -n open-webui delete pod owui-dump
+    ```
+
+3. **Apply online.** The migrations are additive DDL and column renames; the
+   locks are brief and the app keeps serving. No scale-down is needed — the
+   entrypoint never runs migrations, so the replicas cannot race:
+
+    ```bash
+    kubectl -n open-webui exec <pod> -- sh -c \
+      'cd /app/backend/open_webui && alembic upgrade head'
+    ```
+
+4. **Verify.** `alembic current` equals `heads`; the columns named in the
+   error exist (check `information_schema.columns`); `UndefinedColumn` errors
+   stop in the pod logs within a minute. No restart is needed — the running
+   app picks the new schema up immediately.
+
 ## Pitfalls
 
 - **The `vector` extension is non-trusted.** The `openwebui` role cannot
   `CREATE EXTENSION vector` — it must be pre-created by the superuser (see the
   DB + role setup above). Otherwise the app fails on first boot with a
   permission error.
-- **`ENABLE_DB_MIGRATIONS=false` on both replicas.** Do not let both replicas
-  run migrations against the shared DB simultaneously — they can conflict.
-  When upgrading the app, scale to one replica, run migrations (or let that
-  one replica run with `ENABLE_DB_MIGRATIONS=true`), then scale back up.
+- **Migrations are manual — `ENABLE_DB_MIGRATIONS=false`, and the entrypoint
+  (`/app/backend/start.sh`) execs uvicorn with no migration step.** Never run
+  migrations from both replicas at once; after every image bump, run
+  `alembic upgrade head` once from the new image and verify
+  `alembic current` == `heads` — see "Schema migrations on upgrade" above.
+  The v0.14.0 bump (PR #724) was merged without this step, and the app ran
+  against the old schema for ~20 hours (`chat.task_id` missing).
 - **The `vector` extension must exist in the database.** If it was not
   pre-created and `PGVECTOR_CREATE_EXTENSION` is left at its default (`true`),
   the pod will crash-loop. Create it as the superuser, or set
