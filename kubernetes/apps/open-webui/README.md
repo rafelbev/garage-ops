@@ -202,10 +202,13 @@ populated _before_ the Deployment is scaled up. The sequence used here:
 
 ## Configuration
 
-- **HelmRelease `open-webui`** — chart `open-webui` `18.4.0`, image
+- **HelmRelease `open-webui`** — chart `open-webui` `18.5.0`, image
   `ghcr.io/open-webui/open-webui:v0.14.0`. Websocket wired to the shared
   out-of-cluster Redis (see "Redis" above). `persistence` uses `truenas-nfs`
-  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 2`.
+  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 2`. The chart
+  version and the image tag are separate Renovate-managed dependencies — the
+  chart's `appVersion` is only a default, superseded by the explicit
+  `image.tag`.
 - **Secret `open-webui`** (SOPS-encrypted) — `redis-url` (the full connection
   URL to the shared out-of-cluster Redis, db index `3`), `webui-secret-key`
   (a stable `WEBUI_SECRET_KEY`, see below), and `database-url` (the full
@@ -227,12 +230,18 @@ managed in git. The value is a 32-byte random hex string.
 
 ## Schema migrations on upgrade
 
-The app ships Alembic migrations, but **nothing runs them automatically**:
-`ENABLE_DB_MIGRATIONS=false`, and the container entrypoint
-(`/app/backend/start.sh`) execs `uvicorn` with no migration step at all. Every
-image bump must therefore be followed by a manual `alembic upgrade head` from
-the new image — otherwise the app runs against the old schema and fails at
-runtime with `UndefinedColumn` errors.
+Open WebUI migrates its own schema at startup: `config.py` runs
+`run_migrations()` (the alembic API, `upgrade head`) at import time whenever
+`ENABLE_DB_MIGRATIONS` is true — the app default (`env.py`:
+`os.getenv('ENABLE_DB_MIGRATIONS', 'True')`). This deployment pins
+`ENABLE_DB_MIGRATIONS=false` in the HelmRelease values, because with two
+replicas both would race the same migrations at startup. The chart itself
+contains no migration hook or Job (checked 18.5.0 and 19.0.0), so with the
+flag false **no pod restart migrates the DB — regardless of how the upgrade
+was delivered (image tag bump or chart version bump)**. Every bump must
+therefore be followed by a manual `alembic upgrade head` from the new image
+(or by flipping the flag on a single replica), otherwise the app runs against
+the old schema and fails at runtime with `UndefinedColumn` errors.
 
 This is exactly what happened with the v0.13.5 → v0.14.0 bump (PR #724,
 merged 2026-12-10): Flux rolled the Deployment, but no one ran the migrations,
@@ -293,8 +302,9 @@ the error every second for ~20 hours until the migrations were applied on
     ```
 
 3. **Apply online.** The migrations are additive DDL and column renames; the
-   locks are brief and the app keeps serving. No scale-down is needed — the
-   entrypoint never runs migrations, so the replicas cannot race:
+   locks are brief and the app keeps serving. No scale-down is needed — with
+   the flag pinned false the replicas never migrate at startup, so they
+   cannot race:
 
     ```bash
     kubectl -n open-webui exec <pod> -- sh -c \
@@ -312,13 +322,15 @@ the error every second for ~20 hours until the migrations were applied on
   `CREATE EXTENSION vector` — it must be pre-created by the superuser (see the
   DB + role setup above). Otherwise the app fails on first boot with a
   permission error.
-- **Migrations are manual — `ENABLE_DB_MIGRATIONS=false`, and the entrypoint
-  (`/app/backend/start.sh`) execs uvicorn with no migration step.** Never run
-  migrations from both replicas at once; after every image bump, run
-  `alembic upgrade head` once from the new image and verify
-  `alembic current` == `heads` — see "Schema migrations on upgrade" above.
-  The v0.14.0 bump (PR #724) was merged without this step, and the app ran
-  against the old schema for ~20 hours (`chat.task_id` missing).
+- **Migrations only run at startup when `ENABLE_DB_MIGRATIONS=true`** (the
+  app default; `config.py` runs `alembic upgrade head` at import). This
+  deployment pins it `false` — two replicas would race at startup — so no
+  image bump or chart bump migrates the DB automatically. After every bump,
+  run `alembic upgrade head` once from the new image (or flip the flag on a
+  single replica) and verify `alembic current` == `heads` — see "Schema
+  migrations on upgrade" above. The v0.14.0 bump (PR #724) was merged
+  without this step, and the app ran against the old schema for ~20 hours
+  (`chat.task_id` missing).
 - **The `vector` extension must exist in the database.** If it was not
   pre-created and `PGVECTOR_CREATE_EXTENSION` is left at its default (`true`),
   the pod will crash-loop. Create it as the superuser, or set
