@@ -7,10 +7,11 @@ via Flux.
 
 ## Architecture
 
-- **Deployment `open-webui`** (2 replicas) — the
-  `ghcr.io/open-webui/open-webui:v0.13.5` image. The app is stateless: all
-  durable state lives in PostgreSQL, so the replicas are interchangeable and
-  can be scaled freely.
+- **StatefulSet `open-webui`** (2 replicas) — the
+  `ghcr.io/open-webui/open-webui:v0.14.0` image. The app is stateless: all
+  durable state lives in PostgreSQL, so the replicas are interchangeable. It
+  runs as a StatefulSet so Pods start one at a time (OrderedReady), which keeps
+  the startup DB migration race-free — see "Schema migrations on upgrade".
 - **PostgreSQL backend** — the database is the consolidated Postgres at
   `172.20.17.150:5432` (database `openwebui`, role `openwebui`). This replaces
   the previous per-replica SQLite database that lived on an iSCSI-mounted
@@ -60,15 +61,15 @@ is never committed to git.
 
 The relevant environment variables (all set in `extraEnvVars`):
 
-| Variable                     | Value                                                                                  | Notes                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `DATABASE_URL`               | `postgresql://openwebui:***@172.20.17.150:5432/openwebui` (from secret `database-url`) | Main database                                                                  |
-| `PGVECTOR_DB_URL`            | same as `DATABASE_URL` (from secret `database-url`)                                    | Vector store; defaults to `DATABASE_URL`                                       |
-| `VECTOR_DB`                  | `pgvector`                                                                             | Use pgvector, not the default ChromaDB                                         |
-| `ENABLE_DB_MIGRATIONS`       | `false`                                                                                | Migrations are run manually (see below); do not let every replica auto-migrate |
-| `DATABASE_POOL_SIZE`         | `15`                                                                                   | Connection pool size (per the docs)                                            |
-| `DATABASE_POOL_MAX_OVERFLOW` | `20`                                                                                   | Max overflow above the pool size                                               |
-| `THREAD_POOL_SIZE`           | `2000`                                                                                 | Thread pool size (per the docs)                                                |
+| Variable                     | Value                                                                                  | Notes                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`               | `postgresql://openwebui:***@172.20.17.150:5432/openwebui` (from secret `database-url`) | Main database                                                                                                                         |
+| `PGVECTOR_DB_URL`            | same as `DATABASE_URL` (from secret `database-url`)                                    | Vector store; defaults to `DATABASE_URL`                                                                                              |
+| `VECTOR_DB`                  | `pgvector`                                                                             | Use pgvector, not the default ChromaDB                                                                                                |
+| `ENABLE_DB_MIGRATIONS`       | `true`                                                                                 | App runs `alembic upgrade head` at startup; safe because Pods start one at a time (OrderedReady) — see "Schema migrations on upgrade" |
+| `DATABASE_POOL_SIZE`         | `15`                                                                                   | Connection pool size (per the docs)                                                                                                   |
+| `DATABASE_POOL_MAX_OVERFLOW` | `20`                                                                                   | Max overflow above the pool size                                                                                                      |
+| `THREAD_POOL_SIZE`           | `2000`                                                                                 | Thread pool size (per the docs)                                                                                                       |
 
 ### DB + role setup (run once, as the Postgres superuser)
 
@@ -202,10 +203,15 @@ populated _before_ the Deployment is scaled up. The sequence used here:
 
 ## Configuration
 
-- **HelmRelease `open-webui`** — chart `open-webui` `18.4.0`, image
-  `ghcr.io/open-webui/open-webui:v0.13.5`. Websocket wired to the shared
+- **HelmRelease `open-webui`** — chart `open-webui` `18.5.0`, image
+  `ghcr.io/open-webui/open-webui:v0.14.0`. Websocket wired to the shared
   out-of-cluster Redis (see "Redis" above). `persistence` uses `truenas-nfs`
-  (RWX, 10Gi). `workload.kind: Deployment`, `replicaCount: 2`.
+  (RWX, 10Gi). `workload.kind: StatefulSet`, `replicaCount: 2`, and
+  `ENABLE_DB_MIGRATIONS=true` so the app migrates its schema at startup without
+  racing — the StatefulSet's OrderedReady policy starts Pods one at a time — see
+  "Schema migrations on upgrade". The chart version and the image tag are
+  separate Renovate-managed dependencies — the chart's `appVersion` is only a
+  default, superseded by the explicit `image.tag`.
 - **Secret `open-webui`** (SOPS-encrypted) — `redis-url` (the full connection
   URL to the shared out-of-cluster Redis, db index `3`), `webui-secret-key`
   (a stable `WEBUI_SECRET_KEY`, see below), and `database-url` (the full
@@ -225,16 +231,150 @@ managed in git. The value is a 32-byte random hex string.
 > (users re-login); stored passwords are unaffected (they are bcrypt-hashed,
 > not keyed by `WEBUI_SECRET_KEY`).
 
+## Schema migrations on upgrade
+
+Open WebUI migrates its own schema at startup: `config.py` runs
+`run_migrations()` (the alembic API, `upgrade head`) at import time whenever
+`ENABLE_DB_MIGRATIONS` is true (the app default, `env.py`:
+`os.getenv('ENABLE_DB_MIGRATIONS', 'True')`). This deployment keeps **two
+replicas** for availability, runs them as a **StatefulSet** (`workload.kind:
+StatefulSet`), and sets `ENABLE_DB_MIGRATIONS=true`. A StatefulSet's
+`podManagementPolicy` defaults to **OrderedReady**, so Pods start one at a
+time — each only after the previous is Ready — and its RollingUpdate
+`updateStrategy` also replaces them one at a time. The startup migration
+therefore never races, and it happens automatically on every bump or restart.
+The chart itself contains no migration hook or Job (checked 18.5.0 and 19.0.0),
+so the app-side startup migration is the only automatic path.
+
+Why the StatefulSet matters, and what it does not fix:
+
+- Two pods starting at once would both run `alembic upgrade head`; alembic has
+  no advisory lock, so they race — one fails on an already-applied migration
+  and crash-loops. A no-surge **Deployment** rollout only serializes the pods a
+  rollout replaces, so a fresh install or a full restart (node outage, mass
+  eviction) still starts both pods at once. The StatefulSet's OrderedReady
+  policy serializes **every** start path — fresh install, restart, rollout, and
+  recreation after an eviction — which is why it replaces the Deployment here.
+  **Do not set `podManagementPolicy: Parallel` while the flag is true.**
+- During a rollout the old pod keeps serving old code while a new pod
+  migrates. Purely additive migrations are fine, but a _renaming_ migration
+  briefly breaks the old pod's queries (v0.14.0 renames `chat.tasks` →
+  `chat.todos`) until the old pod is replaced — a short window inherent to
+  rolling updates that carry a breaking schema change.
+- The Service stays a normal **ClusterIP** Service (not headless). open-webui
+  is stateless and does not use per-Pod DNS, so a headless governing service is
+  not needed; the StatefulSet's `serviceName` just references this ClusterIP
+  Service. Envoy Gateway needs a dedicated endpoint-routing fallback to reach a
+  headless Service under `routingType: Service` (envoyproxy/gateway#7849) —
+  keeping the proven ClusterIP Service avoids depending on that.
+- If a migration ever fails, the new pod crash-loops (loud and visible) and the
+  StatefulSet update stalls until you fix it with the manual runbook below.
+
+### Incident (why this exists)
+
+The v0.13.5 → v0.14.0 bump (PR #724,
+merged 2026-12-10): Flux rolled the Deployment, but no one ran the migrations,
+so the DB stayed at revision `5e7a2c9d4b13` while the image's head was
+`3b7e1c9a5f20` — 9 pending migrations. Chat creation failed with
+`column "chat.task_id" does not exist`, and the background scheduler logged
+the error every second for ~20 hours until the migrations were applied on
+2026-12-11.
+
+### Manual migration runbook (fallback)
+
+Use this when startup auto-migration fails (the pod crash-loops on a bad
+migration), when recovering a DB that drifted behind, or when running multiple
+replicas with `ENABLE_DB_MIGRATIONS=false`.
+
+1. **Check how far behind the DB is.** Any running pod works — the image ships
+   `alembic` on its PATH and `DATABASE_URL` is in the pod env (wired from the
+   `open-webui` secret, key `database-url`):
+
+    ```bash
+    kubectl -n open-webui exec <pod> -- sh -c \
+      'cd /app/backend/open_webui && alembic current && alembic heads'
+    ```
+
+    If `current` differs from `heads`, migrations are pending;
+    `alembic history -r <current>:heads` lists them.
+
+2. **Back up first.** Some migrations are irreversible — `3b7e1c9a5f20` hashes
+   stored API keys in place and its `downgrade()` is a no-op (`pass`) — so the
+   dump is a **restore, not a rollback**: if you must go back to the old image,
+   restore the dump and pin the image tag together. `pg_dump` must be ≥ the
+   server's major version — the server is PostgreSQL 18, so use a
+   `postgres:18-alpine` probe pod that reads the connection string from the
+   secret:
+
+    ```yaml
+    # owui-dump.yaml
+    apiVersion: v1
+    kind: Pod
+    metadata:
+        name: owui-dump
+        namespace: open-webui
+    spec:
+        restartPolicy: Never
+        containers:
+            - name: dump
+              image: postgres:18-alpine
+              command: ["sleep", "3600"]
+              env:
+                  - name: DATABASE_URL
+                    valueFrom:
+                        secretKeyRef:
+                            name: open-webui
+                            key: database-url
+    ```
+
+    ```bash
+    kubectl apply -f owui-dump.yaml
+    kubectl -n open-webui wait --for=condition=Ready pod/owui-dump --timeout=120s
+    kubectl -n open-webui exec owui-dump -- sh -c \
+      'pg_dump "$DATABASE_URL" -Fc -f /tmp/openwebui-pre-migration.dump'
+    kubectl -n open-webui cp owui-dump:/tmp/openwebui-pre-migration.dump \
+      ./openwebui-pre-migration.dump
+    kubectl -n open-webui delete pod owui-dump
+    ```
+
+3. **Apply.** First confirm every pod runs the new image — a rollout that has
+   not finished, or a rollback, leaves a replica on the old image that will
+   read the new schema and fail:
+
+    ```bash
+    kubectl -n open-webui get pods -o jsonpath='{range .items[*]}{.metadata.name}={.spec.containers[0].image}{"\n"}{end}'
+    ```
+
+    The migrations are additive DDL and column renames; the locks are brief and
+    new-image pods keep serving (they pick the new schema up immediately). A
+    running pod does not re-run migrations (only at startup), so an online apply
+    is safe regardless of the flag:
+
+    ```bash
+    kubectl -n open-webui exec <pod> -- sh -c \
+      'cd /app/backend/open_webui && alembic upgrade head'
+    ```
+
+4. **Verify.** `alembic current` equals `heads`; the columns named in the
+   error exist (check `information_schema.columns`); `UndefinedColumn` errors
+   stop in the pod logs within a minute. No restart is needed — the running
+   app picks the new schema up immediately.
+
 ## Pitfalls
 
 - **The `vector` extension is non-trusted.** The `openwebui` role cannot
   `CREATE EXTENSION vector` — it must be pre-created by the superuser (see the
   DB + role setup above). Otherwise the app fails on first boot with a
   permission error.
-- **`ENABLE_DB_MIGRATIONS=false` on both replicas.** Do not let both replicas
-  run migrations against the shared DB simultaneously — they can conflict.
-  When upgrading the app, scale to one replica, run migrations (or let that
-  one replica run with `ENABLE_DB_MIGRATIONS=true`), then scale back up.
+- **Startup migrations need serialized pod startup.** `ENABLE_DB_MIGRATIONS=true`
+  makes the app run `alembic upgrade head` at every startup; that is only
+  race-free when pods start one at a time. The StatefulSet's OrderedReady policy
+  provides that on every start path — fresh install, restart, rollout, and
+  eviction. Setting `podManagementPolicy: Parallel` (or reverting to a
+  Deployment) lets two pods migrate simultaneously and one crash-loops. The
+  v0.14.0 bump (PR #724) ran with the flag `false` and no manual migration, so
+  the app served against the old schema for ~20 hours (`chat.task_id` missing)
+  — see "Schema migrations on upgrade" above.
 - **The `vector` extension must exist in the database.** If it was not
   pre-created and `PGVECTOR_CREATE_EXTENSION` is left at its default (`true`),
   the pod will crash-loop. Create it as the superuser, or set

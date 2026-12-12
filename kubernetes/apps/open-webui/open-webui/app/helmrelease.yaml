@@ -63,8 +63,9 @@ spec:
           secretKeyRef:
             name: open-webui
             key: database-url
-      # Use pgvector for the vector DB so both replicas share it (ChromaDB is
-      # local-to-the-container and cannot be shared across replicas).
+      # Use pgvector for the vector DB so the schema + vectors live in shared
+      # Postgres (ChromaDB is local to the container and cannot be shared
+      # across pods).
       - name: VECTOR_DB
         value: pgvector
       - name: PGVECTOR_DB_URL
@@ -72,11 +73,12 @@ spec:
           secretKeyRef:
             name: open-webui
             key: database-url
-      # Migrations already applied to the database (see README); keep the
-      # database in sync by running migrations on exactly one replica at a time
-      # during upgrades.
+      # The app migrates its own schema at startup (config.py runs
+      # `alembic upgrade head` when this is true). The StatefulSet's OrderedReady
+      # policy starts new Pods one at a time, so the startup migration never
+      # races — on a fresh install, a full restart, or a rollout. See README.
       - name: ENABLE_DB_MIGRATIONS
-        value: "false"
+        value: "true"
       # Tuned connection pools for a shared database (per the Open Web UI docs).
       - name: DATABASE_POOL_SIZE
         value: "15"
@@ -85,8 +87,9 @@ spec:
       - name: THREAD_POOL_SIZE
         value: "2000"
     persistence:
-      # Shared ReadWriteMany NFS volume so both replicas share uploads + model
-      # caches. The database no longer lives on this volume (it is in Postgres).
+      # Shared ReadWriteMany NFS volume for uploads + model caches (RWX so the
+      # pods can reschedule freely). The database no longer lives on this
+      # volume (it is in Postgres).
       # Note: the storage class cannot be changed on an existing PVC — the old
       # truenas-iscsi PVC must be deleted (after copying uploads + cache) so the
       # chart provisions a fresh truenas-nfs PVC. See README.
@@ -98,10 +101,28 @@ spec:
     ingress:
       enabled: false
     workload:
-      # Deployment instead of StatefulSet: the app is now stateless (all state
-      # lives in Postgres + the shared NFS volume), so replicas are interchangeable.
-      kind: Deployment
+      # StatefulSet so Pods start one at a time: podManagementPolicy defaults to
+      # OrderedReady, so each Pod only starts after the previous is Ready. That
+      # makes the startup migration (ENABLE_DB_MIGRATIONS=true) race-free even on
+      # a fresh install or a full restart — not just during a rollout. The app is
+      # stateless (state lives in Postgres + the shared NFS volume), so every
+      # replica mounts the shared RWX PVC. See README.
+      kind: StatefulSet
+    # Two replicas for availability. The StatefulSet's OrderedReady policy starts
+    # Pods one at a time (each only after the previous is Ready), so the startup
+    # migration (ENABLE_DB_MIGRATIONS=true) never races — on a fresh install, a
+    # full restart, or a rollout. Caveat: during a rollout an old Pod still serves
+    # the old code while a new Pod migrates, so a *renaming* migration briefly
+    # breaks the old Pod's queries (v0.14.0 renames chat.tasks -> chat.todos)
+    # until it is replaced — see README.
     replicaCount: 2
+    # StatefulSet updateStrategy: RollingUpdate replaces Pods one at a time
+    # (highest ordinal first, each only after the previous is Ready). maxSurge and
+    # maxUnavailable are Deployment-only fields and are rejected on a StatefulSet,
+    # so they are omitted. revisionHistoryLimit is Deployment-only too and is
+    # ignored by the chart for a StatefulSet.
+    strategy:
+      type: RollingUpdate
     revisionHistoryLimit: 10
     resources:
       limits:
@@ -111,6 +132,12 @@ spec:
         cpu: "0.1"
         memory: 100m
     service:
+      # Stay ClusterIP, NOT headless. open-webui is stateless and does not use
+      # per-Pod DNS, so a headless governing service is not needed; the
+      # StatefulSet's serviceName just references this Service. Envoy Gateway
+      # needs a dedicated endpoint-routing fallback to reach a headless Service
+      # under routingType=Service (envoyproxy/gateway#7849) — keeping the proven
+      # ClusterIP Service avoids depending on that.
       type: ClusterIP
       port: 80
       containerPort: 8080
