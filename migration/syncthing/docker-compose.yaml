@@ -1,0 +1,60 @@
+# Syncthing on the TrueNAS fileserver (172.20.17.150) as a docker-compose
+# stack — the replacement for the former k3s Syncthing instance (k3s is
+# decommissioned and switched off). Sibling stacks on the same host:
+# ../database-consolidation, ../mysql, ../phpipam — deployed the same way
+# (stack directory on TrueNAS under the dockge stacks path, `docker compose
+# up -d`).
+#
+# Image: syncthing/syncthing:2.2.0 (official image; 2.2.0 released 2026-12-08).
+#   - Pinned to the exact version so a host pull never silently jumps to a new
+#     major; bump deliberately after reading the release notes.
+#   - The image entrypoint handles PUID/PGID/TZ (runs as uid/gid 1000 by
+#     default) and expects a single state volume at /var/syncthing: config at
+#     /var/syncthing/config (STHOMEDIR), synced data under /var/syncthing/data.
+#
+# Network: HOST mode — required by the official image. With bridge networking
+# the container sits on 172.17.0.0/16, local discovery never finds it, and
+# peers can only connect via explicit addresses. Host mode binds the real
+# ports directly on the TrueNAS host:
+#   8384/tcp     GUI (http://172.20.17.150:8384)
+#   22000/tcp+udp  sync traffic
+#   21027/udp    local discovery
+# No `ports:` section — host mode publishes everything itself. Nothing else on
+# the host uses these ports (postgres uses 5432, mysql 3306, phpipam 18080).
+#
+# Storage: bind mounts from the stack directory, which lives on a TrueNAS
+# dataset (the dockge stacks path — see README):
+#   ./config -> /var/syncthing/config   (device keys + config — BACK THIS UP)
+#   ./data   -> /var/syncthing/data     (add synced folders under this path)
+# Both dirs must be writable by PUID/PGID (defaults 1000:1000 — see .env.example).
+
+services:
+  syncthing:
+    image: syncthing/syncthing:2.2.0
+    container_name: syncthing
+    hostname: truenas-syncthing # device name peers see on first launch
+    restart: unless-stopped
+    # Host networking is required for reliable LAN discovery/sync (see header).
+    network_mode: host
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Malta}
+      # STGUIADDRESS intentionally unset: the image default (0.0.0.0:8384)
+      # keeps the GUI reachable on the LAN at http://172.20.17.150:8384.
+      # Set STGUIADDRESS="" to fall back to the config-file address
+      # (127.0.0.1:8384, tunnel-only) if GUI-over-LAN is unwanted — the
+      # healthcheck below then needs its address updated to match.
+    volumes:
+      - ./config:/var/syncthing/config
+      - ./data:/var/syncthing/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fkLsS -m 2 127.0.0.1:8384/rest/noauth/health | grep -o --color=never OK || exit 1",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
