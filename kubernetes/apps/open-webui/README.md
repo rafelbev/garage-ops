@@ -261,12 +261,12 @@ Why the StatefulSet matters, and what it does not fix:
   briefly breaks the old pod's queries (v0.14.0 renames `chat.tasks` →
   `chat.todos`) until the old pod is replaced — a short window inherent to
   rolling updates that carry a breaking schema change.
-- The Service stays a normal **ClusterIP** Service (not headless). Envoy
-  Gateway's default `routingType: Service` builds the upstream from the Service
-  VIP, and a headless Service (`clusterIP: None`) has no VIP, so the HTTPRoute
-  would 500 (envoyproxy/gateway#7849). The StatefulSet's `serviceName` just
-  references this ClusterIP Service; open-webui is stateless and does not use
-  per-Pod DNS, so a headless governing service is not needed.
+- The Service stays a normal **ClusterIP** Service (not headless). open-webui
+  is stateless and does not use per-Pod DNS, so a headless governing service is
+  not needed; the StatefulSet's `serviceName` just references this ClusterIP
+  Service. Envoy Gateway needs a dedicated endpoint-routing fallback to reach a
+  headless Service under `routingType: Service` (envoyproxy/gateway#7849) —
+  keeping the proven ClusterIP Service avoids depending on that.
 - If a migration ever fails, the new pod crash-loops (loud and visible) and the
   StatefulSet update stalls until you fix it with the manual runbook below.
 

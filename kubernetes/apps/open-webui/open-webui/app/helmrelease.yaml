@@ -132,12 +132,12 @@ spec:
         cpu: "0.1"
         memory: 100m
     service:
-      # Stay ClusterIP, NOT headless: Envoy Gateway's default routingType=Service
-      # builds the upstream from the Service VIP, and a headless Service
-      # (clusterIP: None) has no VIP, so the HTTPRoute would 500
-      # (envoyproxy/gateway#7849). The StatefulSet's serviceName just references
-      # this Service; open-webui is stateless and does not use per-Pod DNS, so a
-      # headless governing service is not needed.
+      # Stay ClusterIP, NOT headless. open-webui is stateless and does not use
+      # per-Pod DNS, so a headless governing service is not needed; the
+      # StatefulSet's serviceName just references this Service. Envoy Gateway
+      # needs a dedicated endpoint-routing fallback to reach a headless Service
+      # under routingType=Service (envoyproxy/gateway#7849) — keeping the proven
+      # ClusterIP Service avoids depending on that.
       type: ClusterIP
       port: 80
       containerPort: 8080
