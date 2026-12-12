@@ -18,7 +18,7 @@ spec:
       restartPolicy: Always
       containers:
         - name: litellm
-          image: ghcr.io/berriai/litellm:1.113.2
+          image: ghcr.io/berriai/litellm:1.113.3
           imagePullPolicy: IfNotPresent
           args:
             - --config
