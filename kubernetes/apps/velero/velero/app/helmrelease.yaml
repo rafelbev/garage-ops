@@ -15,7 +15,7 @@ spec:
     # --- Image ---
     image:
       repository: docker.io/velero/velero
-      tag: v1.18.2
+      tag: v1.19.0
       pullPolicy: IfNotPresent
     # --- Credentials (sops-managed secret, committed in this app dir) ---
     credentials:
