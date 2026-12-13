@@ -17,21 +17,28 @@ spec:
       repository: docker.io/velero/velero
       tag: v1.18.2
       pullPolicy: IfNotPresent
-    # --- Credentials (pre-existing secret, sops-managed) ---
+    # --- Credentials (sops-managed secret, committed in this app dir) ---
     credentials:
       useSecret: true
       existingSecret: velero-s3-credentials
-    # --- BackupStorageLocation (TrueNAS S3, self-signed) ---
-    backupStorageLocation:
-      provider: aws
-      bucket: velero-backups
-      config:
-        s3ForcePathStyle: true
-        s3Url: fileserver.intranet.neo-tix.com:443
-      insecureSkipTLSVerify: true
-      credential:
-        name: velero-s3-credentials
-        key: cloud
+    # --- BackupStorageLocation (TrueNAS 27 S3, HTTP on port 9000) ---
+    # Chart 12.x expects `configuration.backupStorageLocation` as a LIST —
+    # a top-level `backupStorageLocation:` key is silently ignored.
+    configuration:
+      backupStorageLocation:
+        - name: default
+          provider: aws
+          bucket: backups
+          default: true
+          credential:
+            name: velero-s3-credentials
+            key: cloud
+          config:
+            region: us-east-1
+            s3ForcePathStyle: "true"
+            # TrueNAS S3 fronted by TLS on 443 with a valid Let's Encrypt
+            # cert (*.intranet.neo-tix.com) — no cert-skip needed.
+            s3Url: "https://s3.intranet.neo-tix.com"
     # --- Plugins (initContainers) ---
     initContainers:
       - name: velero-plugin-for-aws
