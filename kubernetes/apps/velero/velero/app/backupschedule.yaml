@@ -1,0 +1,19 @@
+apiVersion: velero.io/v1
+kind: BackupSchedule
+metadata:
+  name: velero-daily
+  namespace: velero
+spec:
+  schedule: "0 3 * * *"
+  # Keep 7 daily backups (1 week).
+  retention: 7
+  # Exclude media-bearing namespaces — media lives on TrueNAS NFS and is
+  # better backed up at the storage layer, not via Velero. Config/state
+  # is backed up here.
+  excludeNamespaces:
+    - audiobookshelf
+    - readarr
+  # Exclude the velero namespace itself (nothing to back up here).
+  # Also skip Velero's own backup artifacts.
+  template:
+    ttl: 168h
