@@ -21,7 +21,7 @@ spec:
     credentials:
       useSecret: true
       existingSecret: velero-s3-credentials
-    # --- BackupStorageLocation (TrueNAS 27 S3, HTTP on port 9000) ---
+    # --- BackupStorageLocation (TrueNAS 27 native S3, TLS on 443) ---
     # Chart 12.x expects `configuration.backupStorageLocation` as a LIST —
     # a top-level `backupStorageLocation:` key is silently ignored.
     configuration:
@@ -55,3 +55,20 @@ spec:
       limits:
         memory: 512Mi
         cpu: 500m
+    # --- Backup schedules ---
+    # Chart renders velero.io/v1 Schedule CRs from these values. A standalone
+    # BackupSchedule CR in this directory deadlocks the first apply: its CRD
+    # does not exist until the chart installs, so apply-time dry-run validation
+    # fails before anything (including the HelmRelease) is applied.
+    schedules:
+      velero-daily:
+        schedule: "0 3 * * *"
+        # Keep 7 daily backups: daily cadence + 168h TTL = one week of
+        # backups. Exclude media-bearing namespaces — media lives on TrueNAS
+        # NFS and is better backed up at the storage layer, not via Velero;
+        # config/state is backed up here.
+        template:
+          ttl: 168h
+          excludedNamespaces:
+            - audiobookshelf
+            - readarr

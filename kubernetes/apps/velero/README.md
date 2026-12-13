@@ -34,14 +34,16 @@ aws_secret_access_key=<secret-key>
 To rotate credentials: decrypt the file, update the two values, re-encrypt in place
 (`sops --decrypt --in-place` → edit → `sops --encrypt --in-place`), commit, push.
 
-Push — Flux decrypts and applies the secret, then the HelmRelease and BackupSchedule.
+Push — Flux decrypts and applies the secret, then the HelmRelease; the chart renders the
+`velero-daily` Schedule CR from `values.schedules`.
 
 ## Verification
 
 ```bash
 kubectl -n velero get backupstoragelocation   # PHASE should be Available
-kubectl -n velero get backupschedule
-velero backup create manual-test --include-namespaces velero
+kubectl -n velero get schedule                # velero-velero-daily, SCHEDULED
+# manual backup (velero CLI, or apply a velero.io/v1 Backup CR via kubectl):
+velero backup create manual-test
 velero backup describe manual-test
 ```
 
@@ -68,6 +70,10 @@ velero restore create --from-backup <backup-name> --namespace <ns>
   the user needs Owner or a Read/Write grant on the `backups` bucket, otherwise requests
   fail with AccessDenied.
 - **Media not backed up by Velero**: media is on TrueNAS NFS — back it up at the storage
-  layer.
-- **BackupSchedule excludes media namespaces**: if a new app with media is added, add it to
-  `excludeNamespaces`.
+  layer. If a new app with media is added, add it to
+  `schedules.velero-daily.template.excludedNamespaces`.
+- **No standalone Velero CRs in the app dir**: a `BackupSchedule`/`Schedule` CR placed in
+  the app directory deadlocks the first apply — its CRD does not exist until the chart
+  installs, so apply-time dry-run validation fails before the HelmRelease is ever applied
+  (observed live 2026-12-13). Use the chart's `schedules:` values instead; the chart
+  renders Schedule CRs only after the CRDs exist.
