@@ -4,7 +4,8 @@ Validated 2026-12-13 against TrueNAS 27.0.0 release notes (GA 2026-12-08), the
 TrueNAS 27 deprecations page, the TrueNAS 27.0 API reference (api.truenas.com),
 and the truenas/truenas-csi source at tag `v1.4.0`.
 
-Current state: fileserver (`fileserver.intranet.neo-tix.com`, 172.20.17.17)
+Current state: fileserver (172.20.17.150 primary/data, 172.20.17.17 management
+VLAN — `fileserver.intranet.neo-tix.com` resolves to the management-VLAN IP)
 runs **TrueNAS 25.10.6**; the Talos cluster consumes it via the `truenas-csi`
 HelmRelease (chart **1.4.0**, image `ghcr.io/truenas/truenas-csi:v1.4.0` — the
 latest chart and driver release).
