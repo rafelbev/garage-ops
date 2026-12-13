@@ -884,7 +884,7 @@ This use case covers migrating an application from an existing cluster (e.g., k3
   misbehave after a future n8n upgrade, migrate the env var to
   `N8N_WEBHOOK_URL`.
 
-### Key Learnings from the n8n + lidarr read-only volume incident (2026-12-13)
+### Key Learnings from the 2026-12-13 iSCSI read-only volume incident (cluster-wide)
 
 - **Root cause: an iSCSI network flap left two LUNs read-only — not an app
   bug.** Between 17:42 and 17:57 UTC on 2026-12-13 the iSCSI connections
@@ -924,6 +924,35 @@ This use case covers migrating an application from an existing cluster (e.g., k3
 - **If iSCSI LUNs go RO after a flap**, check the storage host's network and
   uptime (the portal host also runs headscale here); a recurring flap means
   the network path, not the filesystem, is the problem to fix.
+- **The sweep found 9 affected volumes, not 2**: n8n + lidarr (recovered
+  first) plus radarr, readarr, home-assistant, mautrix-whatsapp,
+  minecraft-bedrock, prometheus-server and headroom across cluster-2..5. All
+  recovered with the same backup → scale-0 → detach → scale-1 procedure; the
+  other 26 iSCSI mounts stayed rw (their journals never aborted because the
+  apps were idle during the flap). **A Running pod with a RO volume fails
+  silently** — check mounts, not just pod status.
+- **Sweep technique**: one hostPID+privileged debug pod per node,
+  `grep kubernetes.io~csi /proc/1/mounts`, filter fstype `ext4` (the NFS
+  volumes show as `nfs4`), flag `ro`/`emergency_ro` in the options field.
+  Pod bind mounts share the superblock state, so the host-level view is
+  equivalent to what each app sees.
+- **prometheus-server needed one extra pod deletion**: after the remount its
+  replacement pod kept hitting `no route to host` to the API VIP
+  (172.20.64.1) — a one-off broken CNI endpoint (netshoot on the same node
+  reached the VIP fine). Deleting the pod once gave a clean endpoint. Rule:
+  if a post-recovery pod can't reach cluster services while other pods on the
+  same node can, delete the pod before digging into CNI.
+- **readarr had a second, pre-existing bug the RO mount masked**:
+  faustvii/readarr 0.10 ignores PUID/PGID and runs as `nobody`, which cannot
+  write the root-owned config volume — `attempt to write a readonly database`
+  since the October bump (its DB hadn't been written since Oct 8). Same error
+  text as an RO volume, different cause. Fix: pin `runAsUser: 0` in the
+  deployment (the entrypoint does not drop privileges). Verify with `id` in
+  the pod and DB mtime/WAL activity — mount flags alone are not enough.
+- **headroom sits in the operator's LLM inference path**: recover it with a
+  self-contained background script (scale → detach → scale → verify in one
+  host-side job) so the recovery completes even if the operator's own LLM
+  calls fail while headroom is down.
 
 ### Key Learnings from the Firecrawl Installation
 
