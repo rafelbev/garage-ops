@@ -884,6 +884,47 @@ This use case covers migrating an application from an existing cluster (e.g., k3
   misbehave after a future n8n upgrade, migrate the env var to
   `N8N_WEBHOOK_URL`.
 
+### Key Learnings from the n8n + lidarr read-only volume incident (2026-12-13)
+
+- **Root cause: an iSCSI network flap left two LUNs read-only — not an app
+  bug.** Between 17:42 and 17:57 UTC on 2026-12-13 the iSCSI connections
+  from cluster-0 to the TrueNAS portal (`172.20.17.17:3260`) dropped
+  (`detected conn error (1020/1022)`); after `session recovery timed out
+  after 120 secs`, write I/O errors aborted the ext4 journals of both
+  attached LUNs (`sde` = n8n, `sdb` = lidarr) and ext4 remounted them
+  read-only (`emergency_ro` flag in `/proc/mounts`). **ext4 never auto-recovers
+  from `emergency_ro`** — the filesystem stays RO until it is remounted, so
+  the pods keep failing hours after the network recovers.
+- **The n8n 3.6.1 bump was a red herring.** n8n 3.6 added a crash journal
+  that writes `~/.n8n/crash.journal` at startup; on the RO volume the first
+  write failed with `EROFS: read-only file system` and the pod crashlooped.
+  The 3.5.3 → 3.6.1 image bump merged Dec 10, the volume went RO Dec 13 —
+  the crashloop only started when the storage broke. lidarr (`sdb`) hit the
+  same incident (`attempt to write a readonly database`) while its pod kept
+  reporting `Running` — **a Running pod is not proof the volume is writable**.
+- **Diagnosis:** from any pod mounting the PVC, `grep <mountPath> /proc/mounts`
+  — the `emergency_ro` flag is definitive. The node kernel log
+  (`talosctl logs kernel --nodes <ip>`) shows the full chain: `conn error` →
+  `session recovery timed out` → `EXT4-fs error ... Aborting journal` →
+  `Remounting filesystem read-only`.
+- **Recovery without data loss:** (1) back up the app's DB files with a debug
+  pod — reads still work on an RO volume (`kubectl cp`); (2) scale the
+  deployment to 0 and wait until the VolumeAttachment is deleted (CSI
+  detach); (3) scale back to 1. The fresh attach remounts ext4 rw with
+  journal replay, and SQLite recovers its WAL on open. Verified: all 11 n8n
+  workflows intact (`n8n export:workflow --all`), lidarr error-free, external
+  `https://n8n.garage.neo-tix.com/healthz` → `{"status":"ok"}`.
+- **Pitfalls:** a debug pod that forgets the `volumeMount` tests the
+  container overlay, not the volume (it will report WRITABLE and mislead
+  you). An init container doing `mkdir -p && chown` also succeeds on an RO
+  volume when the directory exists with correct ownership — its success
+  proves nothing about writability. If the journal replay fails on remount
+  (mount error or RO again), the next step is `e2fsck` on the detached LUN,
+  with the DB backup from step (1) as the restore path.
+- **If iSCSI LUNs go RO after a flap**, check the storage host's network and
+  uptime (the portal host also runs headscale here); a recurring flap means
+  the network path, not the filesystem, is the problem to fix.
+
 ### Key Learnings from the Firecrawl Installation
 
 - **Firecrawl is a multi-process stack, not one container.** The Docker
