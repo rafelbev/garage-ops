@@ -9,7 +9,7 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: kritika
-      version: "0.0.132"
+      version: "0.0.133"
   interval: 1h
   values:
     config:
