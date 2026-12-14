@@ -908,12 +908,25 @@ This use case covers migrating an application from an existing cluster (e.g., k3
   `session recovery timed out` → `EXT4-fs error ... Aborting journal` →
   `Remounting filesystem read-only`.
 - **Recovery without data loss:** (1) back up the app's DB files with a debug
-  pod — reads still work on an RO volume (`kubectl cp`); (2) scale the
-  deployment to 0 and wait until the VolumeAttachment is deleted (CSI
-  detach); (3) scale back to 1. The fresh attach remounts ext4 rw with
-  journal replay, and SQLite recovers its WAL on open. Verified: all 11 n8n
-  workflows intact (`n8n export:workflow --all`), lidarr error-free, external
-  `https://n8n.garage.neo-tix.com/healthz` → `{"status":"ok"}`.
+  pod — reads still work on an RO volume (`kubectl cp`). (2) Suspend the
+  workload's owner first so Flux cannot restore `replicas: 1` mid-window:
+  `flux suspend kustomization <ks> -n <ns>` (ks name = app name, except
+  `matrix` and `prometheus`); for HelmRelease-owned Deployments suspend the
+  HelmRelease instead (`flux suspend helmrelease <hr> -n <ns>`). Then
+  `kubectl scale deploy <app> --replicas=0` and wait until the
+  VolumeAttachment is deleted (CSI detach; if an attachment stays stale, see
+  `kubernetes/apps/observability/README.md`). (3) Scale back up: the eight
+  Kustomization-managed Deployments carry `replicas: 1` in git, so
+  `kubectl scale --replicas=1` matches git and survives
+  `flux resume kustomization <ks> -n <ns>` — no manifest edit needed.
+  prometheus-server is the exception: its Deployment is owned by the
+  `prometheus` HelmRelease, so resume that (`flux resume helmrelease
+  prometheus -n observability`) after scaling up. Before closing, confirm
+  `kubectl -n <ns> get deploy <app> -o jsonpath='{.spec.replicas}'` is `1`,
+  the pod is 1/1, and the mount shows `rw`. A fresh attach remounts ext4 rw
+  with journal replay, and SQLite recovers its WAL on open. Verified: all 11
+  n8n workflows intact (`n8n export:workflow --all`), lidarr error-free,
+  external `https://n8n.garage.neo-tix.com/healthz` → `{"status":"ok"}`.
 - **Pitfalls:** a debug pod that forgets the `volumeMount` tests the
   container overlay, not the volume (it will report WRITABLE and mislead
   you). An init container doing `mkdir -p && chown` also succeeds on an RO
