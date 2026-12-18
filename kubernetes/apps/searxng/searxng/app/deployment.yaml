@@ -21,7 +21,7 @@ spec:
       restartPolicy: Always
       containers:
         - name: searxng
-          image: searxng/searxng:2026.12.12-782b59810
+          image: searxng/searxng:2026.12.18-2396f9f9c
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
