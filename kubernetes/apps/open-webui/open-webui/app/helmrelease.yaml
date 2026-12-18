@@ -16,7 +16,7 @@ spec:
     image:
       pullPolicy: Always
       repository: ghcr.io/open-webui/open-webui
-      tag: v0.14.1
+      tag: v0.14.3
     ollama:
       enabled: false
     ollamaUrlsFromExtraEnv: false
