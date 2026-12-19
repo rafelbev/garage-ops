@@ -1689,7 +1689,7 @@ These are encoded in `.renovaterc.json5`:
 Node v24; the validator binary is the clean path):
 
 ```bash
-npx -y renovate@44.158.2-config-validator .renovaterc.json5 --strict
+npx -y -p renovate@44.222.4 renovate-config-validator .renovaterc.json5 --strict
 ```
 
 **Pitfalls**:
@@ -1750,6 +1750,20 @@ npx -y renovate@44.158.2-config-validator .renovaterc.json5 --strict
   and merges if green. A fresh PR therefore cannot merge in the same run that
   created it — expect a one-run delay (with the 30-minute cadence: ~30
   minutes). This is by design, not a bug.
+- **The repo's "Allow auto-merge" setting gates every `automergeType: "pr"`
+  auto-merge**: Renovate's GitHub-native auto-merge checks the repo's
+  `allow_auto_merge` flag and **silently skips** enabling it when off (only a
+  debug-level log, "GitHub-native automerge: not enabled in repo settings") —
+  every run looks successful while low-risk PRs pile up unmerged. Keep the
+  setting enabled (enabled 2026-12-19). The required status checks
+  (`Flate - Success`, `Zizmor` in the `protect main` ruleset) are what make
+  auto-merge wait for CI; without required checks GitHub merges immediately
+  when auto-merge is enabled, even with red checks. Renovate also only
+  re-attempts auto-merge when it pushes new commits to a branch — pre-existing
+  PRs are not retried automatically.
+- **Kubernetes components are excluded from auto-merge** (`automerge: false`
+  rule for `ghcr.io/siderolabs/kubelet` in `.renovaterc.json5`): kubelet bumps
+  are coordinated Kubernetes upgrades (Use Case 2) and always need a human.
 
 ## Important Files Reference
 
