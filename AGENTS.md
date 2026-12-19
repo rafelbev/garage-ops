@@ -884,6 +884,89 @@ This use case covers migrating an application from an existing cluster (e.g., k3
   misbehave after a future n8n upgrade, migrate the env var to
   `N8N_WEBHOOK_URL`.
 
+### Key Learnings from the 2026-12-13 iSCSI read-only volume incident (cluster-wide)
+
+- **Root cause: an iSCSI network flap left two LUNs read-only — not an app
+  bug.** Between 17:42 and 17:57 UTC on 2026-12-13 the iSCSI connections
+  from cluster-0 to the TrueNAS portal (`172.20.17.17:3260`) dropped
+  (`detected conn error (1020/1022)`); after `session recovery timed out
+  after 120 secs`, write I/O errors aborted the ext4 journals of both
+  attached LUNs (`sde` = n8n, `sdb` = lidarr) and ext4 remounted them
+  read-only (`emergency_ro` flag in `/proc/mounts`). **ext4 never auto-recovers
+  from `emergency_ro`** — the filesystem stays RO until it is remounted, so
+  the pods keep failing hours after the network recovers.
+- **The n8n 3.6.1 bump was a red herring.** n8n 3.6 added a crash journal
+  that writes `~/.n8n/crash.journal` at startup; on the RO volume the first
+  write failed with `EROFS: read-only file system` and the pod crashlooped.
+  The 3.5.3 → 3.6.1 image bump merged Dec 10, the volume went RO Dec 13 —
+  the crashloop only started when the storage broke. lidarr (`sdb`) hit the
+  same incident (`attempt to write a readonly database`) while its pod kept
+  reporting `Running` — **a Running pod is not proof the volume is writable**.
+- **Diagnosis:** from any pod mounting the PVC, `grep <mountPath> /proc/mounts`
+  — the `emergency_ro` flag is definitive. The node kernel log
+  (`talosctl logs kernel --nodes <ip>`) shows the full chain: `conn error` →
+  `session recovery timed out` → `EXT4-fs error ... Aborting journal` →
+  `Remounting filesystem read-only`.
+- **Recovery without data loss:** (1) back up the app's DB files with a debug
+  pod — reads still work on an RO volume (`kubectl cp`). (2) Suspend the
+  workload's owner first so Flux cannot restore `replicas: 1` mid-window:
+  `flux suspend kustomization <ks> -n <ns>` (ks name = app name, except
+  `matrix` and `prometheus`); for HelmRelease-owned Deployments suspend the
+  HelmRelease instead (`flux suspend helmrelease <hr> -n <ns>`). Then
+  `kubectl scale deploy <app> --replicas=0` and wait until the
+  VolumeAttachment is deleted (CSI detach; if an attachment stays stale, see
+  `kubernetes/apps/observability/README.md`). (3) Scale back up: the eight
+  Kustomization-managed Deployments carry `replicas: 1` in git, so
+  `kubectl scale --replicas=1` matches git and survives
+  `flux resume kustomization <ks> -n <ns>` — no manifest edit needed.
+  prometheus-server is the exception: its Deployment is owned by the
+  `prometheus` HelmRelease, so resume that (`flux resume helmrelease
+  prometheus -n observability`) after scaling up. Before closing, confirm
+  `kubectl -n <ns> get deploy <app> -o jsonpath='{.spec.replicas}'` is `1`,
+  the pod is 1/1, and the mount shows `rw`. A fresh attach remounts ext4 rw
+  with journal replay, and SQLite recovers its WAL on open. Verified: all 11
+  n8n workflows intact (`n8n export:workflow --all`), lidarr error-free,
+  external `https://n8n.garage.neo-tix.com/healthz` → `{"status":"ok"}`.
+- **Pitfalls:** a debug pod that forgets the `volumeMount` tests the
+  container overlay, not the volume (it will report WRITABLE and mislead
+  you). An init container doing `mkdir -p && chown` also succeeds on an RO
+  volume when the directory exists with correct ownership — its success
+  proves nothing about writability. If the journal replay fails on remount
+  (mount error or RO again), the next step is `e2fsck` on the detached LUN,
+  with the DB backup from step (1) as the restore path.
+- **If iSCSI LUNs go RO after a flap**, check the storage host's network and
+  uptime (the portal host also runs headscale here); a recurring flap means
+  the network path, not the filesystem, is the problem to fix.
+- **The sweep found 9 affected volumes, not 2**: n8n + lidarr (recovered
+  first) plus radarr, readarr, home-assistant, mautrix-whatsapp,
+  minecraft-bedrock, prometheus-server and headroom across cluster-2..5. All
+  recovered with the same backup → scale-0 → detach → scale-1 procedure; the
+  other 26 iSCSI mounts stayed rw (their journals never aborted because the
+  apps were idle during the flap). **A Running pod with a RO volume fails
+  silently** — check mounts, not just pod status.
+- **Sweep technique**: one hostPID+privileged debug pod per node,
+  `grep kubernetes.io~csi /proc/1/mounts`, filter fstype `ext4` (the NFS
+  volumes show as `nfs4`), flag `ro`/`emergency_ro` in the options field.
+  Pod bind mounts share the superblock state, so the host-level view is
+  equivalent to what each app sees.
+- **prometheus-server needed one extra pod deletion**: after the remount its
+  replacement pod kept hitting `no route to host` to the API VIP
+  (172.20.64.1) — a one-off broken CNI endpoint (netshoot on the same node
+  reached the VIP fine). Deleting the pod once gave a clean endpoint. Rule:
+  if a post-recovery pod can't reach cluster services while other pods on the
+  same node can, delete the pod before digging into CNI.
+- **readarr had a second, pre-existing bug the RO mount masked**:
+  faustvii/readarr 0.10 ignores PUID/PGID and runs as `nobody`, which cannot
+  write the root-owned config volume — `attempt to write a readonly database`
+  since the October bump (its DB hadn't been written since Oct 8). Same error
+  text as an RO volume, different cause. Fix: pin `runAsUser: 0` in the
+  deployment (the entrypoint does not drop privileges). Verify with `id` in
+  the pod and DB mtime/WAL activity — mount flags alone are not enough.
+- **headroom sits in the operator's LLM inference path**: recover it with a
+  self-contained background script (scale → detach → scale → verify in one
+  host-side job) so the recovery completes even if the operator's own LLM
+  calls fail while headroom is down.
+
 ### Key Learnings from the Firecrawl Installation
 
 - **Firecrawl is a multi-process stack, not one container.** The Docker
