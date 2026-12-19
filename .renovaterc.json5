@@ -133,5 +133,10 @@
       matchIsBreaking: true,
       automerge: false,
     },
+    {
+      description: "Kubernetes components are coordinated upgrades (Talos/K8s version compatibility must be checked by a human — see Use Case 2): never auto-merge kubelet bumps, even minors.",
+      matchPackageNames: ["ghcr.io/siderolabs/kubelet"],
+      automerge: false,
+    },
   ],
 }
