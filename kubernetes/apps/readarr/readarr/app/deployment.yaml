@@ -19,6 +19,14 @@ spec:
         app: readarr
     spec:
       restartPolicy: Always
+      # faustvii/readarr 0.10 ignores PUID/PGID and defaults to running as
+      # nobody, which cannot write the root-owned config volume (SQLite:
+      # "attempt to write a readonly database"). Pin root at the pod level;
+      # the entrypoint does not drop privileges. See AGENTS.md incident notes.
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        runAsNonRoot: false
       containers:
         - name: readarr
           image: ghcr.io/faustvii/readarr:0.10.0
