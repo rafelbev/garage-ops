@@ -1,0 +1,89 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: news-briefing
+  namespace: news-briefing
+  labels:
+    app: news-briefing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: news-briefing
+  template:
+    metadata:
+      labels:
+        app: news-briefing
+    spec:
+      containers:
+        - name: news-briefing
+          # Published by news-briefing CI on every push to main (latest + short-sha
+          # tags). `latest` + Always so node re-pulls pick up new builds; pin to a
+          # sha tag if a stable image is ever needed.
+          image: ghcr.io/rafelbev/news-briefing-backend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: TZ
+              value: "Europe/Malta"
+            - name: DATABASE_URL
+              value: jdbc:postgresql://172.20.17.150:5432/briefing
+            - name: DATABASE_USER
+              value: briefing
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: news-briefing-secrets
+                  key: database-password
+            - name: REDIS_HOST
+              value: redis.intranet.neo-tix.com
+            - name: REDIS_PORT
+              value: "6379"
+            # Spring's standard env override for spring.data.redis.password —
+            # the app only wires REDIS_HOST/REDIS_PORT, the shared Redis
+            # password comes in through the standard Spring property override.
+            - name: SPRING_DATA_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: news-briefing-secrets
+                  key: redis-password
+            # One logical DB per app on the shared Redis (docs/redis.md):
+            # the app doesn't set spring.data.redis.database, so without
+            # this override it would default to db0 (immich's).
+            - name: SPRING_DATA_REDIS_DATABASE
+              value: "4"
+            - name: ADMIN_PAIRING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: news-briefing-secrets
+                  key: admin-pairing-key
+            - name: LLM_BASE_URL
+              value: https://litellm.garage.neo-tix.com/v1
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: news-briefing-secrets
+                  key: llm-api-key
+            - name: LLM_MODEL
+              value: garage/qwen3.8:27B
+            - name: NTFY_BASE_URL
+              value: https://ntfy.garage.neo-tix.com
+          # No Spring Boot Actuator in the image — TCP probes only.
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 1Gi
+              cpu: 1

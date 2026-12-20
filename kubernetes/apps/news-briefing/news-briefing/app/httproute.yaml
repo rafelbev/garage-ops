@@ -1,0 +1,29 @@
+---
+# Public API for the News Briefing Android app — the API has its own bearer-token
+# auth (device tokens via /api/pair), so this route is NOT authelia-gated.
+# The wildcard cert + wildcard A record already cover *.garage.neo-tix.com.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: news-briefing
+  namespace: news-briefing
+spec:
+  hostnames:
+    - news.garage.neo-tix.com
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: envoy-external
+      namespace: network
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: news-briefing
+          namespace: news-briefing
+          port: 80
+          weight: 1
+      matches:
+        - path:
+            type: PathPrefix
+            value: /

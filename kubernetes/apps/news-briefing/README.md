@@ -1,0 +1,93 @@
+# News Briefing backend
+
+Self-hosted backend for the News Briefing Android app
+([rafelbev/news-briefing](https://github.com/rafelbev/news-briefing)): pairs
+devices to accounts, ingests articles per topic (RSS + optional NewsAPI),
+summarizes them with an LLM, ranks them, and pushes new high-ranked stories to
+ntfy. Exposed at `news.garage.neo-tix.com`.
+
+## Architecture
+
+- **Deployment `news-briefing`** (1 replica, `Recreate`-safe RollingUpdate, no
+  PVC) — `ghcr.io/rafelbev/news-briefing-backend:latest`, built by the
+  upstream repo's `docker-publish.yml` on every push to `main` (`latest` +
+  short-sha tags). `imagePullPolicy: Always` so `latest` actually updates.
+- **Stateless app** — all durable state is external: Postgres (JPA,
+  `ddl-auto: update` creates the schema on first boot) and Redis (dedupe
+  hashes, AI cache, vote scores).
+- **Postgres** — the consolidated instance at `172.20.17.150:5432`
+  (database `briefing`, role `briefing`; see
+  `migration/database-consolidation/README.md`). The role owns the database,
+  so JPA-created tables are owned by the service user.
+- **Redis** — shared out-of-cluster Redis, **database index 4** (see
+  `docs/redis.md`). The app reads `REDIS_HOST`/`REDIS_PORT` only; the index and
+  password come via Spring's standard overrides `SPRING_DATA_REDIS_DATABASE` /
+  `SPRING_DATA_REDIS_PASSWORD` (without the database override the app would
+  default to db0 — immich's).
+- **LLM** — the in-cluster LiteLLM proxy (`https://litellm.garage.neo-tix.com/v1`,
+  model `garage/qwen3.8:27B`), master key reused from the `litellm` secret
+  (no rotation — precedent from the LiteLLM migration).
+- **ntfy** — the in-cluster ntfy (`https://ntfy.garage.neo-tix.com`, host
+  process on 172.20.17.17:8084).
+- **Exposure** — HTTPRoute `news.garage.neo-tix.com` on `envoy-external`.
+  **Not** authelia-gated: the API authenticates itself (device tokens from
+  `POST /api/pair`; only `/api/pair` is unauthenticated). Wildcard cert +
+  wildcard A record already cover the hostname.
+
+## Configuration
+
+| Env var                      | Value                                                | Notes                                                                   |
+| ---------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`               | `jdbc:postgresql://172.20.17.150:5432/briefing`      | consolidated Postgres                                                   |
+| `DATABASE_USER`              | `briefing`                                           |                                                                         |
+| `DATABASE_PASSWORD`          | sops (`news-briefing-secrets` → `database-password`) |                                                                         |
+| `REDIS_HOST` / `REDIS_PORT`  | `redis.intranet.neo-tix.com` / `6379`                | shared Redis                                                            |
+| `SPRING_DATA_REDIS_PASSWORD` | sops (`redis-password`)                              | Spring override for `spring.data.redis.password`                        |
+| `SPRING_DATA_REDIS_DATABASE` | `4`                                                  | one logical DB per app (docs/redis.md)                                  |
+| `ADMIN_PAIRING_KEY`          | sops (`admin-pairing-key`)                           | provisions the first one-time pairing key (stored only as SHA-256 hash) |
+| `LLM_BASE_URL`               | `https://litellm.garage.neo-tix.com/v1`              | OpenAI-compatible                                                       |
+| `LLM_API_KEY`                | sops (`llm-api-key`)                                 | litellm master key                                                      |
+| `LLM_MODEL`                  | `garage/qwen3.8:27B`                                 |                                                                         |
+| `NTFY_BASE_URL`              | `https://ntfy.garage.neo-tix.com`                    | publishes to `POST {base}/<topic>`                                      |
+| `TZ`                         | `Europe/Malta`                                       |                                                                         |
+
+Everything else (ingestion cron, ranking weights, timeouts) uses the app
+defaults — see the upstream `backend/README.md` config table.
+
+## One-time provisioning (before first boot)
+
+The `briefing` role/database must exist on the consolidated Postgres
+(superuser access — run once):
+
+```sql
+CREATE ROLE briefing LOGIN PASSWORD '<database-password from news-briefing-secrets>';
+CREATE DATABASE briefing OWNER briefing;
+```
+
+The app creates its own tables on boot (`ddl-auto: update`).
+
+## Pairing a device
+
+`ADMIN_PAIRING_KEY` provisions the first one-time pairing key at startup.
+Pair the Android app with `POST /api/pair {"pairingKey": "<key>"}` (returns
+`deviceToken` + `accountToken`). Additional keys are created by the app's
+admin flow once paired.
+
+## Pitfalls
+
+- **The GHCR package is private.** The cluster has no imagePullSecret for it —
+  either make the package public or add a `kubernetes.io/dockerconfigjson`
+  secret + `imagePullSecrets` before the pod can pull.
+- **LiteLLM 1.114.x auth regression (2026-12):** the Rust auth bridge rejects
+  every key (master and virtual alike) with `401 Malformed API Key` — verified
+  from inside the litellm pod against localhost. LLM calls therefore fail and
+  the app degrades gracefully (`LlmClient` logs a warning and leaves articles
+  un-summarized; empty key = calls skipped entirely). Re-verify LLM summaries
+  once litellm auth is fixed; no config change needed here.
+- **Redis index:** the app has no `spring.data.redis.database` default of its
+  own — `SPRING_DATA_REDIS_DATABASE=4` is what keeps it off db0. Don't drop it.
+- **`latest` tag:** upstream republishes `latest` on every main push; with
+  `imagePullPolicy: Always` a bad upstream push reaches the cluster on the next
+  pod restart. Pin to a `sha-*` tag if stability is ever needed.
+- **Probes are TCP-only** — the image has no Spring Boot Actuator, so there is
+  no HTTP health endpoint to probe.
