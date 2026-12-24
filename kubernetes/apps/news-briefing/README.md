@@ -75,9 +75,14 @@ admin flow once paired.
 
 ## Pitfalls
 
-- **The GHCR package is private.** The cluster has no imagePullSecret for it —
-  either make the package public or add a `kubernetes.io/dockerconfigjson`
-  secret + `imagePullSecrets` before the pod can pull.
+- **The GHCR package is private** — the pod pulls via the sops-encrypted
+  `ghcr-pull-secret` (`kubernetes.io/dockerconfigjson`, referenced by
+  `imagePullSecrets`). The token is a **classic** PAT with `read:packages`
+  (fine-grained PATs hit GitHub permission issues for package reads); classic
+  PATs authenticate to GHCR's token endpoint via HTTP basic auth — the
+  docker-login flow a `docker-registry` secret uses. Verified: token exchange
+    - `manifests/latest` → 200. If the package ever becomes public, the secret
+      can be dropped.
 - **LiteLLM 1.114.x auth regression (2026-12):** the Rust auth bridge rejects
   every key (master and virtual alike) with `401 Malformed API Key` — verified
   from inside the litellm pod against localhost. LLM calls therefore fail and

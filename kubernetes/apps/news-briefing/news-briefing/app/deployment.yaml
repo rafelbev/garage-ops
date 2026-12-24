@@ -16,6 +16,10 @@ spec:
       labels:
         app: news-briefing
     spec:
+      # Classic PAT with read:packages (sops-encrypted dockerconfigjson) —
+      # the GHCR package rafelbev/news-briefing-backend is private.
+      imagePullSecrets:
+        - name: ghcr-pull-secret
       containers:
         - name: news-briefing
           # Published by news-briefing CI on every push to main (latest + short-sha
