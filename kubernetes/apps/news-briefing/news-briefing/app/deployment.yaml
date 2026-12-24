@@ -22,11 +22,12 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: news-briefing
-          # Published by news-briefing CI on every push to main (latest + short-sha
-          # tags). `latest` + Always so node re-pulls pick up new builds; pin to a
-          # sha tag if a stable image is ever needed.
-          image: ghcr.io/rafelbev/news-briefing-backend:latest
-          imagePullPolicy: Always
+          # Release tag published by backend-release.yml alongside the Android APK
+          # version (same X.Y.Z for both). Immutable, so an upgrade is an explicit
+          # edit here rather than whatever `latest` happens to point at.
+          image: ghcr.io/rafelbev/news-briefing-backend:0.3.1
+          # Tags are immutable, so pull once per node and skip the registry check.
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
               name: http
