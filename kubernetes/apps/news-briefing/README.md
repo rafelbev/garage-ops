@@ -2,7 +2,8 @@
 
 Self-hosted backend for the News Briefing Android app
 ([rafelbev/news-briefing](https://github.com/rafelbev/news-briefing)): pairs
-devices to accounts, ingests articles per topic (RSS + optional NewsAPI),
+devices to accounts, ingests articles per topic (RSS + optional NewsAPI +
+optional Firecrawl web search),
 summarizes them with an LLM, ranks them, and pushes new high-ranked stories to
 ntfy. Exposed at `news.garage.neo-tix.com`.
 
@@ -51,6 +52,10 @@ ntfy. Exposed at `news.garage.neo-tix.com`.
 | `LLM_API_KEY`                | sops (`llm-api-key`)                                 | litellm master key                                                      |
 | `LLM_MODEL`                  | `garage/qwen3.8:27B`                                 |                                                                         |
 | `NTFY_BASE_URL`              | `https://ntfy.garage.neo-tix.com`                    | publishes to `POST {base}/<topic>`                                      |
+| `FIRECRAWL_ENABLED`          | `true`                                               | enables the Firecrawl search provider                                   |
+| `FIRECRAWL_BASE_URL`         | `https://firecrawl.garage.neo-tix.com`               | self-hosted Firecrawl (see `kubernetes/apps/firecrawl`)                 |
+| `FIRECRAWL_API_VERSION`      | `v2`                                                 | the instance serves `/v2` (verified)                                    |
+| `FIRECRAWL_API_KEY`          | sops (`firecrawl-api-key`)                           | provider enabled by key; no app-level auth on the Firecrawl side        |
 | `TZ`                         | `Europe/Malta`                                       |                                                                         |
 
 Everything else (ingestion cron, ranking weights, timeouts) uses the app
