@@ -9,7 +9,7 @@ ntfy. Exposed at `news.garage.neo-tix.com`.
 ## Architecture
 
 - **Deployment `news-briefing`** (1 replica, `Recreate`-safe RollingUpdate, no
-  PVC) — `ghcr.io/rafelbev/news-briefing-backend:0.3.1`, the **release tag**
+  PVC) — `ghcr.io/rafelbev/news-briefing-backend:0.4.0`, the **release tag**
   published by the upstream repo's `backend-release.yml` when its `vX.Y.Z` tag
   lands (the tag mirrors the Android APK version). Release tags are immutable,
   so `imagePullPolicy: IfNotPresent` is safe and an upgrade is an explicit edit
