@@ -9,9 +9,11 @@ ntfy. Exposed at `news.garage.neo-tix.com`.
 ## Architecture
 
 - **Deployment `news-briefing`** (1 replica, `Recreate`-safe RollingUpdate, no
-  PVC) — `ghcr.io/rafelbev/news-briefing-backend:latest`, built by the
-  upstream repo's `docker-publish.yml` on every push to `main` (`latest` +
-  short-sha tags). `imagePullPolicy: Always` so `latest` actually updates.
+  PVC) — `ghcr.io/rafelbev/news-briefing-backend:0.3.1`, the **release tag**
+  published by the upstream repo's `backend-release.yml` when its `vX.Y.Z` tag
+  lands (the tag mirrors the Android APK version). Release tags are immutable,
+  so `imagePullPolicy: IfNotPresent` is safe and an upgrade is an explicit edit
+  of the tag here.
 - **Stateless app** — all durable state is external: Postgres (JPA,
   `ddl-auto: update` creates the schema on first boot) and Redis (dedupe
   hashes, AI cache, vote scores).
@@ -91,8 +93,16 @@ admin flow once paired.
   once litellm auth is fixed; no config change needed here.
 - **Redis index:** the app has no `spring.data.redis.database` default of its
   own — `SPRING_DATA_REDIS_DATABASE=4` is what keeps it off db0. Don't drop it.
-- **`latest` tag:** upstream republishes `latest` on every main push; with
-  `imagePullPolicy: Always` a bad upstream push reaches the cluster on the next
-  pod restart. Pin to a `sha-*` tag if stability is ever needed.
+- **Deploy on release tags, not `latest`:** upstream republishes `latest` on
+  every push to `main` (`docker-publish.yml`), so a rolling build reaches the
+  cluster on the next pod restart with no review. The deployment tracks the
+  versioned `X.Y.Z` tag from `backend-release.yml` instead.
+- **Bumping the tag:** confirm the tag exists first —
+  `curl -H "Authorization: Bearer <ghcr token>" <registry>/v2/<repo>/manifests/<tag>`
+  (or `gh release view <tag>`); then edit the tag here. A tag missing from GHCR
+  leaves the pod in `ImagePullBackOff`.
+- **`backend-release.yml` also re-pushes `latest`/`sha-*`** from the release
+  build, so the release tag and `latest` can differ from what a plain main push
+  published — never read `latest` as "the release".
 - **Probes are TCP-only** — the image has no Spring Boot Actuator, so there is
   no HTTP health endpoint to probe.
