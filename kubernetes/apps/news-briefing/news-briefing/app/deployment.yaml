@@ -76,6 +76,21 @@ spec:
               value: garage/qwen3.8:27B
             - name: NTFY_BASE_URL
               value: https://ntfy.garage.neo-tix.com
+            # Firecrawl web-search article source (upstream PR #9): enabled by
+            # the API key; points at the self-hosted in-cluster instance.
+            - name: FIRECRAWL_ENABLED
+              value: "true"
+            - name: FIRECRAWL_BASE_URL
+              value: https://firecrawl.garage.neo-tix.com
+            # v2 is the default, but the self-hosted instance's version is set
+            # explicitly since older builds serve v1.
+            - name: FIRECRAWL_API_VERSION
+              value: v2
+            - name: FIRECRAWL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: news-briefing-secrets
+                  key: firecrawl-api-key
           # No Spring Boot Actuator in the image — TCP probes only.
           livenessProbe:
             tcpSocket:
