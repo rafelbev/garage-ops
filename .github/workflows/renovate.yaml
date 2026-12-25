@@ -45,18 +45,25 @@ env:
   #   repository/         per-repo JSON cache that speeds up extractions
   # Persisting it across runs stops every run from re-fetching all ~250
   # docker tag lists from a cold cache. That cold-cache burst is what trips
-  # GHCR's per-IP rate limit (429 TOOMANYREQUESTS, "allowed: 44000/minute"),
-  # which surfaces as "Invalid registry response" + "Package lookup
-  # failures" in the logs. With a warm cache, consecutive runs reuse the
-  # cached lookups and only re-fetch what changed, so the burst (and the 429s)
-  # largely disappears.
+  # registry per-IP rate limits (GHCR/Docker Hub 429 TOOMANYREQUESTS), which
+  # surface as "Invalid registry response" + "Package lookup failures" in the
+  # logs. With a warm cache, consecutive runs reuse the cached lookups and
+  # only re-fetch what changed, so the burst (and the 429s) largely disappears.
   renovate-cache-dir: /tmp/renovate/cache/renovate
   renovate-cache-key: renovate-cache
 
 jobs:
   renovate:
     name: Renovate
-    runs-on: ubuntu-latest
+    # Self-hosted ARC runner (kubernetes/apps/github-runners, scale set
+    # "garage-ops", home-network egress) — NOT ubuntu-latest: GitHub-hosted
+    # runners get 403 on every account-credential request to ghcr.io/token
+    # (verified 2026-12-25), so authenticated private-GHCR lookups
+    # (ghcr.io/rafelbev/*) are impossible there; the home egress IP
+    # authenticates fine (200 + tag list verified). The runner pod has no
+    # docker daemon, so Renovate runs via the npm CLI (npx), not the
+    # docker-based renovatebot/github-action.
+    runs-on: garage-ops
     steps:
       - name: Restore Renovate cache
         id: cache-restore
@@ -70,21 +77,21 @@ jobs:
           restore-keys: |
             ${{ env.renovate-cache-key }}-
 
-      - name: Fix restored cache ownership
-        if: steps.cache-restore.outputs.cache-matched-key != ''
-        run: |
-          # actions/cache restores files owned by the runner (root), but
-          # Renovate reads them inside its container as user 12021.
-          sudo chown -R 12021:0 /tmp/renovate/
+      - name: Set up Node.js
+        # The ARC runner image ships an older Node; Renovate 44 requires
+        # ^24.11 (engines in its package.json).
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
 
       - name: Run Renovate
         # Self-hosted replacement for the hosted Mend.io Renovate app, which
         # ran this repo on an uncontrolled cadence (2-12h discovery gaps).
         # Auth: dedicated bot PAT stored as the RENOVATE_BOT_TOKEN repo secret.
-        # Config: .renovaterc.json5 at the repo root is picked up automatically.
-        # The action only forwards RENOVATE_*/GITHUB_COM_TOKEN/LOG_LEVEL/... env
-        # vars into the container, so platform/repositories/auth are set here
-        # (RENOVATE_* names map 1:1 to Renovate config options).
+        # Config: .renovaterc.json5 at the repo root is picked up automatically
+        # from the cloned repo. RENOVATE_* env vars map 1:1 to Renovate config
+        # options (docs.renovatebot.com/self-hosted-configuration); the CLI
+        # processes RENOVATE_REPOSITORIES and exits.
         env:
           GITHUB_TOKEN: ${{ secrets.RENOVATE_BOT_TOKEN }}
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_BOT_TOKEN }}
@@ -92,8 +99,7 @@ jobs:
           RENOVATE_PLATFORM: github
           # RENOVATE_REPOSITORIES maps to Renovate's `repositories` option, an
           # array. Only this repo is monitored here; the other repos are handled
-          # array. Only this repo is monitored here; the other repo is handled
-          # by its own Renovate setup. (The env->config `array` coercion does
+          # by their own Renovate setups. (The env->config `array` coercion does
           # NOT split on spaces: it tries JSON5 first, then splits on COMMA;
           # so if a second repo is ever added here, comma-separate them.)
           RENOVATE_REPOSITORIES: rafelbev/garage-ops
@@ -106,7 +112,25 @@ jobs:
           # Enables the per-repo JSON extraction cache; the file-based package
           # cache (docker lookups) is always written to the cache dir above.
           RENOVATE_REPOSITORY_CACHE: ${{ github.event.inputs.repoCache || 'enabled' }}
-        uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
+          # Private-GHCR auth: Renovate's docker datasource does NOT reuse
+          # GITHUB_TOKEN — it only sends credentials from a hostType=docker
+          # hostRule. detectHostRulesFromEnv turns the RENOVATE_DOCKER_GHCR_IO_*
+          # vars into a ghcr.io hostRule. GHCR's token endpoint requires HTTP
+          # Basic auth (a bare Bearer PAT is rejected with 401), so
+          # username+password — not token — is the working form; verified 200 +
+          # tag list from this runner's egress IP. Secret value = the classic
+          # read:packages PAT (same as the news-briefing ghcr-pull-secret).
+          RENOVATE_DETECT_HOST_RULES_FROM_ENV: "true"
+          RENOVATE_DOCKER_GHCR_IO_USERNAME: rafelbev
+          RENOVATE_DOCKER_GHCR_IO_PASSWORD: "${{ secrets.GHCR_READ_TOKEN }}"
+          # Docker Hub: same pattern (DOCKERHUB_TOKEN secret = a Docker Hub
+          # access token or PAT). Authenticated lookups avoid the anonymous
+          # per-IP rate limits. Generic per-registry pattern for any other
+          # registry: RENOVATE_DOCKER_<HOST>_USERNAME / _PASSWORD with dots
+          # replaced by underscores (quay.io -> QUAY_IO, gcr.io -> GCR_IO).
+          RENOVATE_DOCKER_DOCKER_IO_USERNAME: rafelbev
+          RENOVATE_DOCKER_DOCKER_IO_PASSWORD: "${{ secrets.DOCKERHUB_TOKEN }}"
+        run: npx -y -p "renovate@${RENOVATE_VERSION}" renovate
 
       - name: Save Renovate cache
         # Skip the save when the restore was an exact hit (cache-hit=true): the
