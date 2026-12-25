@@ -28,6 +28,11 @@ spec:
         containers:
           - name: runner
             image: ghcr.io/actions/actions-runner:2.339.1
+            # The actions-runner image ships NO ENTRYPOINT/CMD — without an
+            # explicit command the container exits immediately and the runner
+            # never registers (chart values.yaml documents this command).
+            command:
+              - /home/runner/run.sh
             resources:
               requests:
                 cpu: 250m
