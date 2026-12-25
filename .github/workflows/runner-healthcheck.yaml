@@ -1,0 +1,47 @@
+name: Runner Healthcheck
+
+# Weekly proof that the garage-ops self-hosted runner scale set can actually
+# pick up and run jobs. If a misconfiguration makes `runs-on: garage-ops`
+# jobs queue forever (e.g. the 2026-12-25 scaleSetLabels incident, where
+# chart >=0.15 registered label-less runners), this check surfaces it: the
+# run never completes and stays visible in the Actions tab.
+# Run manually any time: Actions > Runner Healthcheck > Run workflow.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays 05:23 UTC (off the :00 marks; schedules are best-effort)
+  workflow_dispatch:
+  # TEMPORARY test trigger for the runner-healthcheck branch — removed before merge.
+  push:
+    branches: [rafelbev/fix-the-github-selfhosted-runners]
+
+permissions: {}
+
+jobs:
+  healthcheck:
+    runs-on: garage-ops
+    timeout-minutes: 10
+    steps:
+      - name: Assert we run on a garage-ops scale-set runner
+        run: |
+          set -euo pipefail
+          echo "RUNNER_NAME=${RUNNER_NAME:-<unset>}"
+          echo "RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT:-<unset>}"
+          case "${RUNNER_NAME:-}" in
+            garage-ops-runner-*) ;;
+            *)
+              echo "::error::not on a garage-ops scale-set runner (RUNNER_NAME=${RUNNER_NAME:-<unset>})" >&2
+              exit 1
+              ;;
+          esac
+      - name: Runner host basics
+        run: |
+          set -euo pipefail
+          hostname
+          uname -sr
+          date -u
+          git --version
+          df -h /home/runner
+          if command -v curl >/dev/null 2>&1; then
+            curl -sfI https://api.github.com >/dev/null && echo "github api reachable"
+          fi
