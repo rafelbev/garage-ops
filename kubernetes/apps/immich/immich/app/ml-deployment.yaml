@@ -16,7 +16,12 @@ spec:
     spec:
       containers:
         - name: ml
-          image: ghcr.io/immich-app/immich-machine-learning:v3.4.3
+          # Keep ML on the same version as the server (v4 makes the v2 models the
+          # default; the official chart pins ML to the server version too). The
+          # existing instance keeps ViT-B-32__openai (pinned by the v4
+          # KeepClipModelForExistingInstances migration), which ML v4 still
+          # serves, so existing embeddings stay valid.
+          image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
           ports:
             - containerPort: 3003
               name: http
@@ -25,6 +30,12 @@ spec:
               value: Europe/Malta
             - name: TRANSFORMERS_CACHE
               value: /cache
+            # v4 model downloads go through the HF XET cache (official chart
+            # immich-charts 0.14.0 sets these alongside TRANSFORMERS_CACHE).
+            - name: HF_XET_CACHE
+              value: /cache/huggingface-xet
+            - name: MPLCONFIGDIR
+              value: /cache/matplotlib-config
           volumeMounts:
             - name: cache
               mountPath: /cache
