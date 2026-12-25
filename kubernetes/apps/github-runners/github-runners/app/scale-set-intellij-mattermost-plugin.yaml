@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: intellij-mattermost-plugin
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: intellij-mattermost-plugin` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - intellij-mattermost-plugin
     githubConfigUrl: https://github.com/rafelbev/intellij-mattermost-plugin
     githubConfigSecret: gha-credentials
     minRunners: 0

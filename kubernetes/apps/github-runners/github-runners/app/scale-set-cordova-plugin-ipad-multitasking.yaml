@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: cordova-plugin-ipad-multitasking
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: cordova-plugin-ipad-multitasking` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - cordova-plugin-ipad-multitasking
     githubConfigUrl: https://github.com/rafelbev/cordova-plugin-ipad-multitasking
     githubConfigSecret: gha-credentials
     minRunners: 0

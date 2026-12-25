@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: cordova-browser
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: cordova-browser` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - cordova-browser
     githubConfigUrl: https://github.com/rafelbev/cordova-browser
     githubConfigSecret: gha-credentials
     minRunners: 0
