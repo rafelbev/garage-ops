@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: vyos-documentation
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: vyos-documentation` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - vyos-documentation
     githubConfigUrl: https://github.com/rafelbev/vyos-documentation
     githubConfigSecret: gha-credentials
     minRunners: 0

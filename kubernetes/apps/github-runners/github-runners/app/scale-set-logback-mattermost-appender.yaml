@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: logback-mattermost-appender
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: logback-mattermost-appender` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - logback-mattermost-appender
     githubConfigUrl: https://github.com/rafelbev/logback-mattermost-appender
     githubConfigSecret: gha-credentials
     minRunners: 0

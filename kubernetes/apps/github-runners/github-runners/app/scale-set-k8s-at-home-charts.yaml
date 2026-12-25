@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: k8s-at-home-charts
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: k8s-at-home-charts` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - k8s-at-home-charts
     githubConfigUrl: https://github.com/rafelbev/k8s-at-home-charts
     githubConfigSecret: gha-credentials
     minRunners: 0

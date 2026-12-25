@@ -19,6 +19,11 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: phonegap-googlemaps-plugin
+    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
+    # ONLY from this list — the default [] leaves runners label-less, so
+    # `runs-on: phonegap-googlemaps-plugin` jobs are never assigned and queue forever).
+    scaleSetLabels:
+      - phonegap-googlemaps-plugin
     githubConfigUrl: https://github.com/rafelbev/phonegap-googlemaps-plugin
     githubConfigSecret: gha-credentials
     minRunners: 0
