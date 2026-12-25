@@ -11,9 +11,6 @@ on:
   schedule:
     - cron: "23 5 * * 1" # Mondays 05:23 UTC (off the :00 marks; schedules are best-effort)
   workflow_dispatch:
-  # TEMPORARY test trigger for the runner-healthcheck branch — removed before merge.
-  push:
-    branches: [rafelbev/fix-the-github-selfhosted-runners]
 
 permissions: {}
 
