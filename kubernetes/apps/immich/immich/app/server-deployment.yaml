@@ -53,7 +53,10 @@ spec:
                 secretKeyRef:
                   name: immich-redis
                   key: password
-            - name: IMMICH_MACHINE_LEARNING_URL
+            # v4: IMMICH_MACHINE_LEARNING_URL is deprecated; the replacement
+            # locks the setting in the web UI (same as the official
+            # immich-charts v4 chart, which sets this variable).
+            - name: IMMICH_CONFIG_MACHINE_LEARNING_URLS
               value: http://immich-machine-learning:3003
             - name: TZ
               value: Europe/Malta
@@ -66,6 +69,11 @@ spec:
             - name: sync
               mountPath: /sync
               readOnly: true
+            # v4 mounts a server cache dir (upstream compose mounts ./cache:/cache);
+            # ephemeral re-downloadable data, emptyDir matches the ml pod and the
+            # official chart's persistence.cache default.
+            - name: cache
+              mountPath: /cache
           resources:
             requests:
               cpu: 500m
@@ -83,3 +91,5 @@ spec:
         - name: sync
           persistentVolumeClaim:
             claimName: sync-pvc
+        - name: cache
+          emptyDir: {}
