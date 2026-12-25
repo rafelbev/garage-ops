@@ -123,6 +123,13 @@ jobs:
           RENOVATE_DETECT_HOST_RULES_FROM_ENV: "true"
           RENOVATE_DOCKER_GHCR_IO_USERNAME: rafelbev
           RENOVATE_DOCKER_GHCR_IO_PASSWORD: "${{ secrets.GHCR_READ_TOKEN }}"
+          # Docker Hub: same pattern (DOCKERHUB_TOKEN secret = a Docker Hub
+          # access token or PAT). Authenticated lookups avoid the anonymous
+          # per-IP rate limits. Generic per-registry pattern for any other
+          # registry: RENOVATE_DOCKER_<HOST>_USERNAME / _PASSWORD with dots
+          # replaced by underscores (quay.io -> QUAY_IO, gcr.io -> GCR_IO).
+          RENOVATE_DOCKER_DOCKER_IO_USERNAME: rafelbev
+          RENOVATE_DOCKER_DOCKER_IO_PASSWORD: "${{ secrets.DOCKERHUB_TOKEN }}"
         run: npx -y -p "renovate@${RENOVATE_VERSION}" renovate
 
       - name: Save Renovate cache
