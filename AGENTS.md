@@ -1104,6 +1104,24 @@ the private GHCR image pull. Wired up in PR #489 (2026-11); the second-gallery
 - Docs live in `kubernetes/apps/local-ai/README.md` ("Backend gallery
   (beellama)" section).
 
+### Key Learnings from the Zendrite v4 Upgrade (PR #756)
+
+- **Zendrite v4.0.0's only breaking change does not affect this repo.**
+  v4 requires MSC3861 delegated-auth tokens to carry the Matrix client API
+  scope (`urn:matrix:client:api:*`, upstream pat-s/zendrite#800). The
+  breaking behavior only triggers for deployments with an `msc3861`
+  (delegated auth / MAS) section in `zendrite.yaml` whose IdP issues no
+  Matrix scopes. The `matrix` app has **no** `msc3861` section — it uses
+  classic password auth (recaptcha-gated, `registration_disabled: true`),
+  so the upgrade is config-neutral. If delegated auth is ever added, the
+  provider must issue the client API scope or the config needs
+  `msc3861.allow_tokens_without_api_scope: true`.
+- **How the check is done** (reuse for future major bumps): decrypt the
+  `matrix.sops.yaml` secret (`sops -d`, age key in the main worktree) and
+  grep the `zendrite.yaml` payload for `msc3861|oidc|oauth|scopes`, and
+  diff the repo copy against the live `zendrite-config` secret to make sure
+  the repo reflects production before judging the blast radius.
+
 ### Key Learnings from the phpIPAM Migration
 
 phpIPAM (k3s `phpipam` namespace, helm release `phpipam-1663512671`, chart
