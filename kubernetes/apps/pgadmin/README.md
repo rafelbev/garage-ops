@@ -20,11 +20,12 @@ The k3s source is deleted once the Talos side is healthy.
 
 ## Configuration
 
-| Variable                                    | Value                 | Notes                                   |
-| ------------------------------------------- | --------------------- | --------------------------------------- |
-| `PGADMIN_DEFAULT_EMAIL`                     | `raphael@neo-tix.com` | copied verbatim                         |
-| `PGADMIN_DEFAULT_PASSWORD`                  | (sops)                | same `password` value as the k3s secret |
-| `PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION` | `False`               | copied verbatim                         |
+| Variable                                    | Value                 | Notes                                                                                                    |
+| ------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `PGADMIN_DEFAULT_EMAIL`                     | `raphael@neo-tix.com` | copied verbatim                                                                                          |
+| `PGADMIN_DEFAULT_PASSWORD`                  | (sops)                | same `password` value as the k3s secret                                                                  |
+| `PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION` | `False`               | copied verbatim                                                                                          |
+| `PGADMIN_DISABLE_POSTFIX`                   | `true`                | deliberate (2026-12-25): container does not start Postfix; password-reset mail feature disabled (unused) |
 
 ## Migration procedure (run once, out of band)
 
