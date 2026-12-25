@@ -57,6 +57,10 @@ spec:
                   key: password
             - name: PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION
               value: "False"
+            # Deliberate: the container never starts Postfix; the password-reset
+            # mail feature is unused (single admin user, authelia-gated UI).
+            - name: PGADMIN_DISABLE_POSTFIX
+              value: "true"
           livenessProbe:
             httpGet:
               path: /misc/ping
