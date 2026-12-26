@@ -1807,6 +1807,11 @@ npx -y -p renovate@44.222.4 renovate-config-validator .renovaterc.json5 --strict
 - **Kubernetes components are excluded from auto-merge** (`automerge: false`
   rule for `ghcr.io/siderolabs/kubelet` in `.renovaterc.json5`): kubelet bumps
   are coordinated Kubernetes upgrades (Use Case 2) and always need a human.
+- **`migration/**` is excluded from Renovate entirely** (`matchFileNames:
+  ["migration/**"]` + `enabled: false` in `.renovaterc.json5`): those
+  docker-compose stacks are documentation-only and their image tags are pinned
+  to the versions each stack was tested with, so Renovate bumps there are
+  noise (PR #876 mariadb 10.11 → 13.1 was closed in favor of this rule).
 
 ## Approval-Label Auto-Merge (all repos)
 

@@ -28,6 +28,11 @@
       allowedVersions: "/^v\\d+\\.\\d+\\.\\d+-gpu-nvidia-cuda-13$/",
     },
     {
+      description: "migration/** holds documentation-only TrueNAS docker-compose stacks (phpIPAM, database-consolidation, etc.). Their image tags are pinned deliberately to the versions the stacks were tested with (e.g. mariadb 10.11 healthcheck quirks) and are not production deployments, so Renovate must not propose updates for them.",
+      matchFileNames: ["migration/**"],
+      enabled: false,
+    },
+    {
       description: "GitHub Actions Group",
       matchManagers: ["github-actions"],
       groupName: "github-actions",
