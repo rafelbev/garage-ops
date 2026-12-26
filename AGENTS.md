@@ -1822,8 +1822,9 @@ implements human-approved auto-merge for PRs outside the Renovate path.
 
 - **Trigger**: `pull_request` events `labeled` / `unlabeled` / `synchronize`.
   The workflow never checks out or executes PR code — it only calls the
-  GitHub API with the job token (`pull-requests: write`). Fork PRs get a
-  read-only token and are excluded; every repo here uses same-repo branches.
+  GitHub API with the job token (`contents: write` for the merge,
+  `pull-requests: write` for comments). Fork PRs get a read-only token and
+  are excluded; every repo here uses same-repo branches.
 - **Approval label**: `auto-merge` (green). Adding it runs the gates; a push
   re-runs them while the label is on. Removing the label is a no-op — there
   is never a pending auto-merge to cancel (merges are immediate).
