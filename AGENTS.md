@@ -1808,6 +1808,56 @@ npx -y -p renovate@44.222.4 renovate-config-validator .renovaterc.json5 --strict
   rule for `ghcr.io/siderolabs/kubelet` in `.renovaterc.json5`): kubelet bumps
   are coordinated Kubernetes upgrades (Use Case 2) and always need a human.
 
+## Approval-Label Auto-Merge (all repos)
+
+`.github/workflows/auto-merge.yaml` is deployed to every rafelbev repo and
+implements human-approved auto-merge for PRs outside the Renovate path.
+
+### How it works
+
+- **Trigger**: `pull_request` events `labeled` / `unlabeled` / `synchronize`.
+  The workflow never checks out or executes PR code — it only calls the
+  GitHub API with the job token (`pull-requests: write`). Fork PRs get a
+  read-only token and are excluded; every repo here uses same-repo branches.
+- **Approval label**: `auto-merge` (green). Adding it runs the gates; a push
+  re-runs them while the label is on; removing it cancels any enabled
+  auto-merge.
+- **Gate 1 — checks**: every check must be green (a PR with no checks counts
+  as green). Pending checks are waited for up to 10 minutes; red or still
+  pending PRs get a comment and no auto-merge.
+- **Gate 2 — risk**: the diff must stay within the size caps (default 25
+  files / 800 lines) and touch none of the high-risk paths: GitHub workflows,
+  the config file itself, `*.sops.yaml`, secrets, `talos/`, `bootstrap/`,
+  Dockerfiles, migrations. High-risk PRs get a comment naming what held the
+  rating and are merged manually if acceptable.
+- **Outcome**: both gates pass → `gh pr merge --auto --squash` (falling back
+  to other merge methods). Repos with required checks merge when those pass;
+  repos without any merge as soon as auto-merge is enabled — the workflow's
+  own green-checks gate is what makes "green before merge" true there.
+
+### Per-repo configuration
+
+`.github/auto-merge.yaml` on the default branch overrides the defaults:
+`label`, `method` (squash|merge|rebase), `max_files`, `max_lines`,
+`deny_paths` (bash globs — `*` matches `/`; replaces the default list).
+Where label-sync runs (garage-ops), the approval label must be listed in
+`.github/labels.yaml` — `delete-other-labels: true` removes labels not listed.
+
+### Pitfalls
+
+- **The repo setting "Allow auto-merge" gates everything**: with it off,
+  enabling auto-merge fails (Renovate skips silently; this workflow errors
+  visibly with a PR comment). The 2026-12-26 rollout enabled it on every
+  non-fork rafelbev repo.
+- **Fork PRs cannot be auto-merged by this workflow** (read-only token) —
+  they fail with a visible error; merge them manually.
+- **Renovate PRs are unaffected**: their auto-merge is governed by
+  `.renovaterc.json5` (see above); this workflow is the human-approval path
+  for everything else.
+- **Rollout to new repos**: copy the workflow file (and the label, where
+  label-sync runs) and enable `allow_auto_merge` on the repo. The 2026-12-26
+  rollout covered all non-fork repos; forks were skipped deliberately.
+
 ## Important Files Reference
 
 | File                                                   | Purpose                                  |
