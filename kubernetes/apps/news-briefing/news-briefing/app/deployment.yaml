@@ -26,7 +26,7 @@ spec:
           # version (same X.Y.Z for both). Immutable, so upgrades follow each new
           # release tag (Renovate auto-merge, see .renovaterc.json5) rather than
           # whatever `latest` happens to point at.
-          image: ghcr.io/rafelbev/news-briefing-backend:0.11.3
+          image: ghcr.io/rafelbev/news-briefing-backend:0.11.5
           # Tags are immutable, so pull once per node and skip the registry check.
           imagePullPolicy: IfNotPresent
           ports:
