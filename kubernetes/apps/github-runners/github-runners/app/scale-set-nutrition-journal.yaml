@@ -1,0 +1,49 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: gha-nutrition-journal
+spec:
+  dependsOn:
+    - name: gha-runner-scale-set-controller
+  chart:
+    spec:
+      chart: actions/actions-runner-controller-charts/gha-runner-scale-set
+      sourceRef:
+        kind: HelmRepository
+        name: gha-runner-charts
+      version: "0.15.1"
+  interval: 1h
+  values:
+    controllerServiceAccount:
+      name: gha-runner-scale-set-controller-gha-rs-controller
+      namespace: github-runners
+    runnerScaleSetName: nutrition-journal
+    # All private rafelbev repos share the `garage-ops` runner label (the
+    # default since 2026-12-26): their workflows say `runs-on: garage-ops`
+    # no matter which repo they live in. The runner itself is still
+    # registered per repo (githubConfigUrl), so a job only ever reaches the
+    # runner set of its own repo. Chart >=0.15: labels come ONLY from this
+    # list — the default [] leaves runners label-less and jobs queue forever.
+    scaleSetLabels:
+      - garage-ops
+    githubConfigUrl: https://github.com/rafelbev/nutrition-journal
+    githubConfigSecret: gha-credentials
+    minRunners: 0
+    maxRunners: 2
+    template:
+      spec:
+        containers:
+          - name: runner
+            image: ghcr.io/actions/actions-runner:2.339.1
+            # The actions-runner image ships NO ENTRYPOINT/CMD — without an
+            # explicit command the container exits immediately and the runner
+            # never registers (chart values.yaml documents this command).
+            command:
+              - /home/runner/run.sh
+            resources:
+              requests:
+                cpu: 250m
+                memory: 512Mi
+              limits:
+                memory: 8Gi

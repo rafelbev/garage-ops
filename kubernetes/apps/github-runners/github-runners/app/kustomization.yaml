@@ -22,6 +22,9 @@ resources:
   - ./scale-set-logback-mattermost-appender.yaml
   - ./scale-set-metube.yaml
   - ./scale-set-netty-collector.yaml
+  - ./scale-set-news-briefing.yaml
+  - ./scale-set-nutrition-journal.yaml
+  - ./scale-set-petpad.yaml
   - ./scale-set-phonegap-googlemaps-plugin.yaml
   - ./scale-set-phonegap-plugin-loading-spinner.yaml
   - ./scale-set-python-holidays.yaml
