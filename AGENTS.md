@@ -1825,8 +1825,8 @@ implements human-approved auto-merge for PRs outside the Renovate path.
   GitHub API with the job token (`pull-requests: write`). Fork PRs get a
   read-only token and are excluded; every repo here uses same-repo branches.
 - **Approval label**: `auto-merge` (green). Adding it runs the gates; a push
-  re-runs them while the label is on; removing it cancels any enabled
-  auto-merge.
+  re-runs them while the label is on. Removing the label is a no-op — there
+  is never a pending auto-merge to cancel (merges are immediate).
 - **Gate 1 — checks**: every check must be green (a PR with no checks counts
   as green). Pending checks are waited for up to 10 minutes; red or still
   pending PRs get a comment and no auto-merge.
@@ -1835,15 +1835,13 @@ implements human-approved auto-merge for PRs outside the Renovate path.
   the config file itself, `*.sops.yaml`, secrets, `talos/`, `bootstrap/`,
   Dockerfiles, migrations. High-risk PRs get a comment naming what held the
   rating and are merged manually if acceptable.
-- **Outcome**: both gates pass → enable GitHub native auto-merge
-  (`gh pr merge --auto --squash`, falling back to other merge methods).
-  Where native auto-merge is unavailable — GitHub gates the repo's
-  `allow_auto_merge` setting behind Pro on **private** repos — the workflow
-  falls back to a **direct merge** after the gates pass (same approved
-  outcome; private free repos cannot have required checks anyway). Repos
-  with required checks merge when those pass; repos without any merge as
-  soon as auto-merge is enabled — the workflow's own green-checks gate is
-  what makes "green before merge" true there.
+- **Outcome**: both gates pass → the PR is merged immediately via the REST
+  merge endpoint (`PUT /pulls/{n}/merge`, method fallback squash → merge →
+  rebase). There is no queued native auto-merge: the Actions token cannot
+  use GraphQL `mergePullRequest`/`enablePullRequestAutoMerge` ("Resource not
+  accessible by integration"), so the workflow's own green-checks gate is
+  what makes "green before merge" true — verified end-to-end 2026-12-26 on
+  a public (sandbox) and a private (coros-sync) repo.
 
 ### Per-repo configuration
 
@@ -1855,22 +1853,23 @@ Where label-sync runs (garage-ops), the approval label must be listed in
 
 ### Pitfalls
 
-- **"Allow auto-merge" is a paid feature on private repos**: GitHub gates
-  the repo's `allow_auto_merge` setting (and rulesets/branch protection)
-  behind Pro for private repos — enabling it via the API silently no-ops
-  there (verified 2026-12-26: the setting stuck on public repos, not on the
-  five private ones). `gh pr merge --auto` therefore always fails on private
-  repos; the workflow falls back to a direct merge after its gates pass.
-  Renovate's `automergeType: "pr"` has the same dependency — its native
-  auto-merge only works on the public repos.
+- **The Actions token cannot use GraphQL auto-merge anywhere**:
+  `enablePullRequestAutoMerge`/`mergePullRequest` fail with "Resource not
+  accessible by integration" even with `pull-requests: write` and the repo
+  default at write (verified 2026-12-26 on sandbox: REST merge works, GraphQL
+  does not). That is why the workflow merges via REST. Related: GitHub also
+  gates the repo's `allow_auto_merge` setting behind Pro on private repos
+  (the API silently no-ops there), and Renovate's `automergeType: "pr"` has
+  the same dependency — its native auto-merge only works on public repos.
 - **Fork PRs cannot be auto-merged by this workflow** (read-only token) —
   they fail with a visible error; merge them manually.
 - **Renovate PRs are unaffected**: their auto-merge is governed by
   `.renovaterc.json5` (see above); this workflow is the human-approval path
   for everything else.
 - **Rollout to new repos**: copy the workflow file (and the label, where
-  label-sync runs) and enable `allow_auto_merge` on the repo. The 2026-12-26
-  rollout covered all non-fork repos; forks were skipped deliberately.
+  label-sync runs). No repo settings are required — the REST merge needs only
+  the job's `pull-requests: write`. The 2026-12-26 rollout covered all
+  non-fork repos; forks were skipped deliberately.
 
 ## Important Files Reference
 
