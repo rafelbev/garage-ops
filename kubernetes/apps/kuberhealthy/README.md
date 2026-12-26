@@ -22,8 +22,15 @@ to the Kubehealthy API server via the `KH_REPORTING_URL` env var
 that Kubehealthy injects.
 
 The API checks (`nodes-ready`, `pods-not-stuck`) run a small Python
-script (stdlib only — no pip packages) inside a `python:3.13.5-alpine3.22`
-checker pod. The pod authenticates to the API server with the
+script (stdlib only — no pip packages) inside a checker pod built from
+`ghcr.io/rafelbev/kuberhealthy-checks` — a purpose-built image with
+**curl baked in** (private repo
+[rafelbev/kuberhealthy-checks](https://github.com/rafelbev/kuberhealthy-checks);
+strategy and maintenance documented in
+[`docs/custom-tool-images.md`](../../docs/custom-tool-images.md)). The pod
+pulls the private package via the sops-encrypted `ghcr-pull-secret`
+(classic PAT with `read:packages`, same token as news-briefing's) referenced
+by `imagePullSecrets`, authenticates to the API server with the
 `kuberhealthy-checks` ServiceAccount (see
 [`kuberhealthy/app/rbac.yaml`](kuberhealthy/app/rbac.yaml), minimal
 read access to `nodes` and `pods` only) and queries
@@ -34,10 +41,13 @@ All HTTP (the API call and the Kubehealthy report) is done with `curl`
 balancer ties bearer-token auth to the TLS/ALPN handshake that curl
 negotiates correctly (ALPN h2, TLS 1.3) but Python's `ssl` does not —
 `urllib` requests are rejected with `401` while identical `curl`
-requests succeed. `curl` is not in the `python:alpine` base image, so it
-is installed on first use via `apk` (idempotent; each checker run is a
-fresh pod, so this runs each interval). Python is kept for the JSON and
-logic layer only.
+requests succeed. curl used to be installed at runtime via `apk add` from
+the public Alpine mirror; transient mirror failures crashed the checks
+(`RuntimeError: curl unavailable`) and slow installs pushed the report
+past the run deadline — both surfaced as false "node unhealthy" alerts
+(2026-12). Baking curl into the image removes that dependency; the checks
+also use a 120s timeout (not 60s) and verify report delivery (one retry,
+errors logged) so a failure always carries a diagnosable reason.
 
 The Proxmox check is the early-warning layer for hypervisor-level
 failures: a Proxmox host dies before its VMs become unreachable, so
