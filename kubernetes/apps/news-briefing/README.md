@@ -13,8 +13,9 @@ ntfy. Exposed at `news.garage.neo-tix.com`.
   PVC) — `ghcr.io/rafelbev/news-briefing-backend:0.4.0`, the **release tag**
   published by the upstream repo's `backend-release.yml` when its `vX.Y.Z` tag
   lands (the tag mirrors the Android APK version). Release tags are immutable,
-  so `imagePullPolicy: IfNotPresent` is safe and an upgrade is an explicit edit
-  of the tag here.
+  so `imagePullPolicy: IfNotPresent` is safe. Upgrades are continuous delivery:
+  a Renovate rule (`.renovaterc.json5`) auto-merges the bump PR to each new
+  release tag — no manual edit here.
 - **Stateless app** — all durable state is external: Postgres (JPA,
   `ddl-auto: update` creates the schema on first boot) and Redis (dedupe
   hashes, AI cache, vote scores).
@@ -102,10 +103,14 @@ admin flow once paired.
   every push to `main` (`docker-publish.yml`), so a rolling build reaches the
   cluster on the next pod restart with no review. The deployment tracks the
   versioned `X.Y.Z` tag from `backend-release.yml` instead.
-- **Bumping the tag:** confirm the tag exists first —
-  `curl -H "Authorization: Bearer <ghcr token>" <registry>/v2/<repo>/manifests/<tag>`
-  (or `gh release view <tag>`); then edit the tag here. A tag missing from GHCR
-  leaves the pod in `ImagePullBackOff`.
+- **Bumping the tag is automated (continuous delivery):** a Renovate rule
+  (`.renovaterc.json5`, package `ghcr.io/rafelbev/news-briefing-backend`) opens
+  a bump PR to each new release tag and auto-merges it once CI is green — the
+  cluster follows the latest release within one Renovate cycle (~30 min). The
+  rule is scoped to this package only, so if it ever misbehaves the bump simply
+  falls back to a manual merge. Majors stay manual. Manual fallback: confirm the
+  tag exists (`gh release view <tag>`), then edit the tag here. A tag missing
+  from GHCR leaves the pod in `ImagePullBackOff`.
 - **`backend-release.yml` also re-pushes `latest`/`sha-*`** from the release
   build, so the release tag and `latest` can differ from what a plain main push
   published — never read `latest` as "the release".
