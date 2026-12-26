@@ -19,11 +19,14 @@ spec:
       name: gha-runner-scale-set-controller-gha-rs-controller
       namespace: github-runners
     runnerScaleSetName: coros-sync
-    # The runner's GitHub labels (chart >=0.15: runnerScaleSetLabels comes
-    # ONLY from this list — the default [] leaves runners label-less, so
-    # `runs-on: coros-sync` jobs are never assigned and queue forever).
+    # All private rafelbev repos share the `garage-ops` runner label (the
+    # default since 2026-12-26): workflows say `runs-on: garage-ops` no matter
+    # which repo they live in. The runner is still registered per repo
+    # (githubConfigUrl), so a job only ever reaches its own repo's runner set.
+    # Chart >=0.15: labels come ONLY from this list — the default [] leaves
+    # runners label-less and jobs queue forever.
     scaleSetLabels:
-      - coros-sync
+      - garage-ops
     githubConfigUrl: https://github.com/rafelbev/coros-sync
     githubConfigSecret: gha-credentials
     minRunners: 0

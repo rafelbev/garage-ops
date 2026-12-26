@@ -1260,7 +1260,10 @@ entirely through Flux + SOPS in `kubernetes/apps/github-runners/`.
   set.
 - One `AutoscalingRunnerSet` per repo, each created by a
   `gha-runner-scale-set` HelmRelease (`kubernetes/apps/github-runners/github-runners/app/scale-set-<repo>.yaml`).
-  The runner label equals `runnerScaleSetName` (the repo name, lowercased).
+  Runners are registered **per repo** (`githubConfigUrl`), but every scale set
+  carries the **same label `garage-ops`** — the default runner label for all
+  rafelbev repos (see "Runner default for private repos" below). A job in repo
+  X only ever reaches repo X's runner set, even though the label is shared.
 
 **No webhook and no Cloudflare Tunnel are required.** The scale-set listener
 holds a persistent _outbound_ message session (WebSocket) to the GitHub
@@ -1288,10 +1291,32 @@ from GitHub.)
 
 1. Create `kubernetes/apps/github-runners/github-runners/app/scale-set-<name>.yaml`
    (copy an existing one; set `runnerScaleSetName` = repo name lowercased,
-   `githubConfigUrl` = `https://github.com/rafelbev/<Repo>`).
+   `scaleSetLabels: [garage-ops]`, and `githubConfigUrl` =
+   `https://github.com/rafelbev/<Repo>`).
 2. Add the file to `github-runners/app/kustomization.yaml`.
 3. Push — Flux deploys the scale set.
-4. In workflows: `runs-on: <name>` (lowercased repo name).
+4. In workflows: `runs-on: garage-ops` (the shared label — see below).
+
+### Runner default for private repos
+
+Since 2026-12-26 **all private rafelbev repos run their CI on the
+self-hosted ARC runners** instead of GitHub-hosted `ubuntu-latest`:
+
+- Every private repo has a scale set here (label `garage-ops`), and its
+  workflows use `runs-on: garage-ops`. The **petpad template** already carries
+  this, so projects created from it default to self-hosted runners — they
+  still need a scale set added per the "Adding a Repo" steps above.
+- **Android builds need an SDK setup step**: the runner image ships no Android
+  SDK (GitHub-hosted runners do). Android workflow jobs install it with
+  `android-actions/setup-android` (`platforms;android-35` + build-tools for
+  AGP 8.7) and cache `~/.android/sdk` between runs.
+- **Docker-based workflows stay on `ubuntu-latest`**: the runner pods have no
+  Docker daemon, so `docker/build-push-action` cannot run on them (e.g.
+  news-briefing's docker-publish/backend-release). Keep those jobs
+  GitHub-hosted until a daemon-capable runner exists.
+- GitHub-hosted runners 403 on account-credential requests to ghcr.io/token
+  (verified 2026-12-25), so anything needing authenticated private-GHCR
+  access must run on the self-hosted runners (home egress).
 
 ### Operations
 
