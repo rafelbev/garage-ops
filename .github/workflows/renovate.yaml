@@ -63,7 +63,7 @@ jobs:
     # authenticates fine (200 + tag list verified). The runner pod has no
     # docker daemon, so Renovate runs via the npm CLI (npx), not the
     # docker-based renovatebot/github-action.
-    runs-on: ubuntu-latest
+    runs-on: garage-ops
     steps:
       - name: Restore Renovate cache
         id: cache-restore
