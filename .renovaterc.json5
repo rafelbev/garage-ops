@@ -138,5 +138,13 @@
       matchPackageNames: ["ghcr.io/siderolabs/kubelet"],
       automerge: false,
     },
+    {
+      description: "news-briefing-backend is a first-party app (rafelbev/news-briefing): every vX.Y.Z release is an intentional bump published together with the matching Android APK, and the image tags are immutable. Continuous delivery: auto-merge its minor/patch bumps on release (same shape as the jackett rule above) instead of holding every release for a human — the general rule's '!/^0/' exclusion would otherwise keep the cluster on a stale tag for days. Majors and changelog-flagged breaking updates stay manual. Scoped to this one package: a misbehaving rule can only affect news-briefing's own bumps (they fall back to a manual merge, the status quo).",
+      matchPackageNames: ["ghcr.io/rafelbev/news-briefing-backend"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pin"],
+      matchJsonata: ["isBreaking != true"],
+      automerge: true,
+      automergeType: "pr",
+    },
   ],
 }
