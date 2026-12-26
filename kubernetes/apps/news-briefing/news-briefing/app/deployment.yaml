@@ -25,7 +25,7 @@ spec:
           # Release tag published by backend-release.yml alongside the Android APK
           # version (same X.Y.Z for both). Immutable, so an upgrade is an explicit
           # edit here rather than whatever `latest` happens to point at.
-          image: ghcr.io/rafelbev/news-briefing-backend:0.7.0
+          image: ghcr.io/rafelbev/news-briefing-backend:0.7.1
           # Tags are immutable, so pull once per node and skip the registry check.
           imagePullPolicy: IfNotPresent
           ports:
