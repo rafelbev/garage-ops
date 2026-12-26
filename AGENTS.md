@@ -1830,10 +1830,15 @@ implements human-approved auto-merge for PRs outside the Renovate path.
   the config file itself, `*.sops.yaml`, secrets, `talos/`, `bootstrap/`,
   Dockerfiles, migrations. High-risk PRs get a comment naming what held the
   rating and are merged manually if acceptable.
-- **Outcome**: both gates pass → `gh pr merge --auto --squash` (falling back
-  to other merge methods). Repos with required checks merge when those pass;
-  repos without any merge as soon as auto-merge is enabled — the workflow's
-  own green-checks gate is what makes "green before merge" true there.
+- **Outcome**: both gates pass → enable GitHub native auto-merge
+  (`gh pr merge --auto --squash`, falling back to other merge methods).
+  Where native auto-merge is unavailable — GitHub gates the repo's
+  `allow_auto_merge` setting behind Pro on **private** repos — the workflow
+  falls back to a **direct merge** after the gates pass (same approved
+  outcome; private free repos cannot have required checks anyway). Repos
+  with required checks merge when those pass; repos without any merge as
+  soon as auto-merge is enabled — the workflow's own green-checks gate is
+  what makes "green before merge" true there.
 
 ### Per-repo configuration
 
@@ -1845,10 +1850,14 @@ Where label-sync runs (garage-ops), the approval label must be listed in
 
 ### Pitfalls
 
-- **The repo setting "Allow auto-merge" gates everything**: with it off,
-  enabling auto-merge fails (Renovate skips silently; this workflow errors
-  visibly with a PR comment). The 2026-12-26 rollout enabled it on every
-  non-fork rafelbev repo.
+- **"Allow auto-merge" is a paid feature on private repos**: GitHub gates
+  the repo's `allow_auto_merge` setting (and rulesets/branch protection)
+  behind Pro for private repos — enabling it via the API silently no-ops
+  there (verified 2026-12-26: the setting stuck on public repos, not on the
+  five private ones). `gh pr merge --auto` therefore always fails on private
+  repos; the workflow falls back to a direct merge after its gates pass.
+  Renovate's `automergeType: "pr"` has the same dependency — its native
+  auto-merge only works on the public repos.
 - **Fork PRs cannot be auto-merged by this workflow** (read-only token) —
   they fail with a visible error; merge them manually.
 - **Renovate PRs are unaffected**: their auto-merge is governed by
